@@ -149,8 +149,8 @@
     },
     {
       "path": "scripts/package_pages.py",
-      "bytes": 1973,
-      "sha256": "d83041a4d086a52996f306845e3815d695f63bb0cf7e43c243b63243d3782121",
+      "bytes": 2537,
+      "sha256": "4e3d800c12c3e80afb91b5ccba1e5979d10b1f333a77991b650f5de89cfd07ef",
       "mime_type": "text/x-python"
     },
     {
