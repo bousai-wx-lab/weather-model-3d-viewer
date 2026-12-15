@@ -938,7 +938,7 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
 #volume-dialog { padding: 0; width: calc(100% - 10px); max-width: none; height: calc(100dvh - 10px); max-height: none; overflow: hidden; }
 #volume-dialog[open] { display: flex; flex-direction: column; }
 .volume-head { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 5px 10px;
-  padding: 8px 48px 8px 12px; border-bottom: 1px solid #354654; }
+  padding: 8px 12px; border-bottom: 1px solid #354654; }
 .volume-head h2 { margin: 0; font-size: 18px; }
 #volume-model, #volume-ft { color: var(--accent); font-size: 13px; }
 #volume-retry { padding: 4px 9px; font-size: 13px; color: var(--accent); border-color: currentColor; }
@@ -1137,4 +1137,33 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
 @media (max-width: 640px) {
   #volume-title { font-size: .9rem; }
   #volume-catalog { flex-basis: 100%; }
+}
+
+/* Eagle flight shares the map input surface with the normal camera. */
+#volume-bird {
+  flex: none; min-width: 9em; min-height: 32px; padding: 5px 10px; font-size: 13px; border-radius: 6px;
+  background: #193439; color: #9de4df; border-color: #477875; font-weight: 650;
+}
+#volume-bird:hover:enabled { background: #244c50; border-color: #87d6d2; }
+#volume-bird[aria-pressed="true"] { background: #92ded8; color: #0e2729; border-color: #92ded8; }
+#volume-bird[aria-pressed="true"]:hover { background: #a9efea; }
+#volume-bird-speed { color: #9de4df; font-size: 14px; font-weight: 700; white-space: nowrap; }
+#volume-bird-help { margin: 3px 0 8px; line-height: 1.6; color: #c1d5dc; }
+#volume-bird-help strong { display: block; color: #edf7fb; }
+#volume-dialog[data-bird] :is(#volume-look,#volume-touch-zoom,#volume-height,#volume-height-setting,#volume-plan) { display: none; }
+#volume-dialog[data-bird] #volume-canvas { cursor: crosshair; }
+#volume-dialog[data-bird="landed"] #volume-canvas { cursor: pointer; }
+#volume-bird-model {
+  position: absolute; left: 50%; top: 61%; pointer-events: none; transform: translate(-50%,-50%);
+  width: min(310px,56%,42dvh); height: auto; max-height: 54%; object-fit: contain;
+}
+#volume-bird-status { display: block; margin-top: 4px; color: #98e2df; }
+#volume-bird-status:empty,
+#volume-dialog[data-bird] .volume-controls-note, .bird-touch { display: none; }
+@media (pointer: coarse) {
+  .bird-touch { display: inline; }
+  .bird-mouse { display: none; }
+}
+@media (max-width: 720px), (max-height: 540px) {
+  #volume-dialog[data-bird] #volume-scale { font-size: 10px; padding: 2px 5px; }
 }

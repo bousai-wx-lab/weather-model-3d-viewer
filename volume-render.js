@@ -133,6 +133,7 @@ precision highp float;
 precision highp sampler2D;
 uniform sampler2D basemap, outerBasemap;
 uniform vec4 outerUV;
+uniform bool flightPhoto;
 varying vec2 uv;
 uniform float kind, alpha;
 uniform vec3 tipColors[3];
@@ -494,7 +495,15 @@ void main() {
     if (outerUV.x>0.) {
       vec2 parent=outerUV.zw+(uv-.5)*outerUV.xy;
       float edge=max(abs(uv.x-.5),abs(uv.y-.5));
-      base=mix(base,texture2D(outerBasemap,parent).rgb,smoothstep(.29,.5,edge));
+      vec3 wider=texture2D(outerBasemap,parent).rgb;
+      // During flight use the same point on the adjacent zoom level when
+      // an aerial tile is black. Keep the detailed image if the parent is blank.
+      float blend=smoothstep(.29,.5,edge);
+      if (flightPhoto) {
+        if (max(base.r,max(base.g,base.b))<.005) blend=1.;
+        if (max(wider.r,max(wider.g,wider.b))<.005) blend=0.;
+      }
+      base=mix(base,wider,blend);
     }
     pigment*=base;
   }
@@ -613,7 +622,7 @@ function createRenderer(gl,notify) {
       gl.disableVertexAttribArray(index);
     }
   }
-  const uniforms = Object.fromEntries(['camera','originDelta','radiansPerKm','meridian','innerCenter','innerExtent','clip','lens','kind','clock','tipColors','pixels','alpha','extent','basemap','outerBasemap','outerUV','sun','solarLight','focusHeight','worldUV','bakeBox','bakeHeight','sunWorld','gradients','cloudAmount','overviewForm','overviewOptics','cloudWeather','overviewMotifs','layerUV','amountUV','formUV','profileSize','cloudPixel']
+  const uniforms = Object.fromEntries(['camera','originDelta','radiansPerKm','meridian','innerCenter','innerExtent','clip','lens','kind','clock','tipColors','pixels','alpha','extent','basemap','outerBasemap','outerUV','flightPhoto','sun','solarLight','focusHeight','worldUV','bakeBox','bakeHeight','sunWorld','gradients','cloudAmount','overviewForm','overviewOptics','cloudWeather','overviewMotifs','layerUV','amountUV','formUV','profileSize','cloudPixel']
     .map(k => [k,gl.getUniformLocation(program,k)]));
   let directionsTexture,previousTips;
   function bindGradients() {
@@ -788,7 +797,7 @@ function createRenderer(gl,notify) {
     } else gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
     buffers.set(name,batch);
   }
-  function render(view, grid, layers, clock, bands, overview) {
+  function render(view, grid, layers, clock, bands, overview, flightPhoto=false) {
     if (scheduler.busy()) return true;
     const ratio = Math.min(devicePixelRatio || 1, 2);
     const width = Math.max(1,Math.round(canvas.clientWidth * ratio));
@@ -817,6 +826,7 @@ function createRenderer(gl,notify) {
       gl.uniform2f(uniforms.clip,v.distance,v.near);
     }
     projection(view);
+    gl.uniform1i(uniforms.flightPhoto,flightPhoto ? 1 : 0);
     let activeBand=0;
     function selectBand(band, terrain = false) {
       activeBand=band.index;
