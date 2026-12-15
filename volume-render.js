@@ -89,7 +89,7 @@ void main() {
   if (kind == 9.) {
     gl_PointSize = pixels*(1.-${stationShrink.toFixed(2)}*smoothstep(${stationNear.toFixed(1)},${stationFar.toFixed(1)},gl_Position.w));
   }
-  if ((kind == 5. || kind == 8.) && solarLight > .5) {
+  if (kind == 5. && solarLight > .5) {
     float daylight = smoothstep(-.12,.15,sun.z);
     ink *= .46 + .36*daylight + .27*daylight*max(0.,dot(normalize(extra.xyz),sun));
   }
@@ -491,25 +491,30 @@ void main() {
     a *= 1. - smoothstep(.82,1.,r);
   }
   if (kind == 5.) {
-    vec3 base=texture2D(basemap,uv).rgb;
+    vec4 local=texture2D(basemap,uv);
+    vec3 base=local.rgb;
+    float coverage=local.a;
     if (outerUV.x>0.) {
       vec2 parent=outerUV.zw+(uv-.5)*outerUV.xy;
       float edge=max(abs(uv.x-.5),abs(uv.y-.5));
-      vec3 wider=texture2D(outerBasemap,parent).rgb;
-      // During flight use the same point on the adjacent zoom level when
-      // an aerial tile is black. Keep the detailed image if the parent is blank.
+      vec4 wider=texture2D(outerBasemap,parent);
       float blend=smoothstep(.29,.5,edge);
       if (flightPhoto) {
-        if (max(base.r,max(base.g,base.b))<.005) blend=1.;
-        if (max(wider.r,max(wider.g,wider.b))<.005) blend=0.;
+        // Missing pixels have zero alpha. Do not blend a valid photograph
+        // toward an empty tile when crossing the boundary between rings.
+        if (max(base.r,max(base.g,base.b))<.005) coverage=0.;
+        if (max(wider.r,max(wider.g,wider.b))<.005) wider.a=0.;
+        if (coverage<.98 || wider.a<.98) blend=wider.a>coverage ? 1. : 0.;
+        coverage=mix(coverage,wider.a,blend);
       }
-      base=mix(base,wider,blend);
+      base=mix(base,wider.rgb,blend);
     }
     // Unit 2 holds the coast-based fallback during the terrain pass and
     // the gradient table during the separate cloud pass (eight units total).
     if (flightPhoto) {
       vec3 simple=texture2D(gradients,uv).rgb;
-      base=mix(simple,base,smoothstep(.005,.025,max(base.r,max(base.g,base.b))));
+      // Mipmaps average the RGB with transparent black along tile edges.
+      base=mix(simple,min(base/max(coverage,.01),vec3(1.)),smoothstep(.01,.1,coverage));
     }
     pigment*=base;
   }
@@ -802,7 +807,7 @@ function createRenderer(gl,notify) {
     textures.clear();
   }
   function upload(layer, vertices, mode, band=0, indices=null) {
-    if (layer==='terrain' || layer==='buildings') terrainRevision++;
+    if (layer==='terrain') terrainRevision++;
     const name=band+'/'+layer;
     const dynamic=layer==='windMotion' || layer==='wind';
     const data=vertices instanceof Float32Array ? vertices : new Float32Array(vertices);
@@ -922,7 +927,6 @@ function createRenderer(gl,notify) {
       draw('terrain',5,1);
     }
     gl.disable(gl.POLYGON_OFFSET_FILL);
-    draw('buildings',8,1);
     gl.depthMask(false);
     let refiningClouds=false;
     function drawAtmosphere() {
@@ -978,7 +982,7 @@ function createRenderer(gl,notify) {
         gl.depthMask(true);
         gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
         // Draw the opaque terrain into the distance image. The atmosphere ray
-        // then stops at the actual mountain/building surface or exits into sky.
+        // then stops at the terrain surface or exits into sky.
         for (const unit of [0,1]) {
           gl.activeTexture(gl.TEXTURE0+unit);
           gl.bindTexture(gl.TEXTURE_2D,textures.get(0));
@@ -986,7 +990,6 @@ function createRenderer(gl,notify) {
         for (let i=bands.length-1;i>=0;i--) {
           selectBand(bands[i],true); draw('terrain',11,1);
         }
-        selectBand(bands[0]); draw('buildings',11,1);
         gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,image.cloud,0);
         gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,null);
         gl.disable(gl.DEPTH_TEST);

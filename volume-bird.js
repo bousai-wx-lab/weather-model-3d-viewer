@@ -22,12 +22,13 @@ export function drawBird(canvas, { phase, bank, climb, grounded, lift, shadow, t
   const stroke=launch>=0 ? smooth(.4,.62,launch) : 1-brake;
   const beat=lift*stroke;
   const dive = Math.max(0,-climb)*air, rise = Math.max(0,climb)*air;
-  const pitch = 0.53*rise - .82*dive + .35*g + .36*brake - .16*brace + .14*push;
+  const pitch = .53*rise - .82*dive + .35*g + .36*brake - .16*brace + .14*push;
+  const stoop = (1-(1-dive)**3)*(1-brake);
   const roll = air*bank;
   const yaw = turn*air*(.47 - .08*dive) + g*1.33 + .54*brake*air;
-  // Follow the descending spine from above. A fixed chase angle would let
-  // the tail pass the head in screen space as the bird pitches down.
-  const tilt = .59 + .76*dive - .39*g - .44*brake*air;
+  // Raise the chase camera relative to the spine as the ground comes into
+  // view. Matching the dive angle alone leaves a foreshortened rear view.
+  const tilt = .59 + .82*dive + .85*stoop - .39*g - .44*brake*air;
   const flap = beat*sin(phase)+brake*(.52-.49*brace)+.7*push-.55*pulse(launch,.34,.47,.63);
   const zoom = 1 + .83*(1-open)**2 - air*(.17*abs(bank)+.045*beat);
   const center = 75+g*4+dive*4+5*brace-6*push+brake*6+air*(flap*(2.4+4*abs(bank))-2*cos(phase)*beat);
@@ -163,13 +164,13 @@ export function drawBird(canvas, { phase, bank, climb, grounded, lift, shadow, t
     const surge = wind * (sin(phase*1.6+side) + 0.52*sin(phase*3.23-side*2));
     function point(span, chord, height = 0) {
       const inner = Math.min(span, 42), outer = span - inner;
-      const sweep = .22*dive + .19*recovery - .08*brake;
+      const sweep = .48*stoop + .19*recovery - .08*brake;
       const reach = inner*ca + outer*cw*(1-.48*sweep);
       const rise = inner*sa + outer*sw + outer*outer*(0.0029 + 0.0014*surge);
       const fold = 6 + 4*sin(span*PI/57);
       const far = side < 0 ? g : 0;
       return project(side * (open*reach + (1-open)*fold),
-        open*(chord + outer*.17*flap - (outer+inner*.17)*sweep) + (1-open)*(10 - span*(0.4-0.075*far) + chord*0.065),
+        open*(chord*(1-.1*stoop) + outer*.17*flap - (outer+inner*.46)*sweep) + (1-open)*(10 - span*(0.4-0.075*far) + chord*0.065),
         open*(height + rise + 0.096*chord) + (1-open)*(0.25*chord + height*0.65 + 1.7 - 5.2*far));
     }
     const down = side*roll + .5*flap > .18;
@@ -283,23 +284,29 @@ export function drawBird(canvas, { phase, bank, climb, grounded, lift, shadow, t
     }
   }
   const look=air*turn;
-  const neckY=19.6+2*rise+2.4*dive-7.1*g;
-  const neckZ=5+4*rise-6.3*dive+9.4*g-3.8*brace-2*brake;
+  const neckY=19.6+2*rise+4.2*stoop-7.1*g;
+  const neckZ=5+4*rise-5.2*stoop+9.4*g-3.8*brace-2*brake;
   const [hx,hy]=project(look*4.5,neckY,neckZ);
   // A rear view shows the nape, not a fixed profile. Short feathers wrap
   // around the crown and the collar follows the moving neck.
   const hood=["#fffef1","#faf9f1","#f3f3ed","#e5e5e3","#abb9c2"];
-  plumage(0,13.7-3*g,neckZ*.71,6.95,8.3,6.5,hood);
-  // Tuck the bill toward the ground while keeping the nape in view.
-  const billStart=project(look*4.5,neckY+3,neckZ-2);
-  const billTip=project(look*7.5,neckY+11,neckZ-4.5-3*dive);
-  if (dive>.26 || abs(look)>.35) {
+  plumage(look*1.9,13.7+2*stoop-3*g,neckZ*.71,6.95,8.3,6.5,hood);
+  // The hook points down beyond the crown. Sweep the primaries back and
+  // keep the white nape on the near side of the smaller, leading head.
+  const beak=(x,f,z)=>project(x+look*(4.5+.28*f),neckY+f,neckZ+z);
+  if (stoop>0 || abs(look)>.35) {
     ctx.save();
-    ctx.globalAlpha=Math.min(1,Math.max((dive-.26)*2.5,(abs(look)-.35)*1.4));
-    feather(billStart,billTip,2.15,-look*.75,gradient(billStart,billTip,"#884420","#ffd05a","#e3911c"));
+    ctx.globalAlpha=Math.min(1,Math.max(stoop*2,(abs(look)-.35)*1.4));
+    begin(beak(-3.15,4,0));
+    curve(beak(-3,9,-.2),beak(-1.8,12,-1.4),beak(0,12.8,-4.5));
+    curve(beak(1.8,12,-1.4),beak(3,9,-.2),beak(3.15,4,0));
+    finish(gradient(beak(-3,7,0),beak(3,7,0),"#a15016","#ffc244","#ffe083","#ce7616"),"#422820",.48);
+    begin(beak(-1.4,7,0));
+    ctx.quadraticCurveTo(...beak(-1.5,9,-.1),...beak(0,11.7,-1.6));
+    line("#fff7b8",.44);
     ctx.restore();
   }
-  plumage(look*4.5,neckY,neckZ,6.35,7.2,6,hood);
+  plumage(look*4.5,neckY,neckZ,6.35-.7*stoop,7.2,6,hood);
   const white=gradient([hx-6,hy-4],[hx+6,hy+2],"#b3b8bc","#fffef2","#f6f6f0","#9eaab8");
   for (let i=-7;i<=7;i++) {
     const x=i*.83;

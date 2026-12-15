@@ -1,15 +1,14 @@
 import { drawAirplane } from './volume-airplane.js?v=flight-4';
 import { drawSkyHero } from './volume-sky-hero.js?v=flight-4';
-import { drawBird } from './volume-bird.js?v=flight-4';
+import { drawBird } from './volume-bird.js?v=flight-5';
 import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=cloud-profiles-v22';
-import { canvasGraphics } from './volume-canvas.js?v=near-wind-v33';
-import { createPlaceLabels } from './volume-labels.js?v=volume-map-layers';
-import { createGroundLineOverlay,createGroundImagery,groundMap,loadElevation,pressureOverlay } from './volume-ground.js?v=3d-ground-options';
+import { canvasGraphics } from './volume-canvas.js?v=flight-5';
+import { createPlaceLabels } from './volume-labels.js?v=flight-5';
+import { createGroundLineOverlay,createGroundImagery,groundMap,loadElevation,pressureOverlay } from './volume-ground.js?v=flight-5';
 import { createVolumeCoast } from './volume-coast.js?v=3d-japan-coast';
-import { buildingMesh,loadBuildings } from './volume-buildings.js?v=volume-places';
 import { elementScale, gridSample } from './layers.js?v=gsm-native-times';
 import { atHeight, cameraPosition, clamp, columnAt, groundIntersection, KM_LAT, kmLongitude, sunDirection, volumeGrid } from './volume-data.js?v=wind-trails-v26';
-import { amedasGeometry, baseImage, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=flight-4';
+import { amedasGeometry, baseImage, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=flight-5';
 import { createWindColors, horizontalThreshold, tipDefaults, windStride } from './volume-wind-colors.js?v=wind-vertical-v29';
 
 const phases = elementScale('precipitation_phase');
@@ -29,18 +28,18 @@ const windLayerName = layer => layer === '10m' ? '地上10 m' : layer+' hPa';
 // The ground canvases are linear in longitude and latitude. Carry their
 // overlap into the next frame before the tile loader paints original pixels.
 // Never carry a screen capture, weather overlay or an old pressure field.
-function carryFlightMap(ctx,map,previous) {
+function carryFlightMap(ctx,map,previous,photo) {
   const patches=[];
   for (const source of previous) {
     const {image,map:old}=source;
     const [x,y]=map.pixel(old.coordinates([0,0]));
     const [right,bottom]=map.pixel(old.coordinates([image.width,image.height]));
     if (right<=0 || bottom<=0 || x>=map.width || y>=map.height) continue;
-    if (right-x<map.width/5) continue;
+    if (right-x<map.width/5 || right-x>map.width*12) continue;
     patches.push([image,x,y,right-x,bottom-y]);
-    if (x<=0 && y<=0 && right>=map.width && bottom>=map.height) break;
+    if (!photo && x<=0 && y<=0 && right>=map.width && bottom>=map.height) break;
   }
-  // The wider map covers the leading edge. Draw finer detail over it.
+  // A wider layer may supply missing parts of an otherwise full rectangle.
   for (let i=patches.length-1;i>=0;i--) ctx.drawImage(...patches[i]);
 }
 
@@ -105,7 +104,6 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   let stations;
   let prefectureLines,prefectureRequest;
   const imagery=createGroundImagery();
-  const sceneBuildingLimit=1.4;
   const places=createPlaceLabels(get('names'),get('labels'),geographicNames,surfaceHeight,point=>renderedHeight(point)+1);
   get('labels').onchange=()=>{
     if (scene) places.load(scene);
@@ -169,7 +167,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   function stopGround() {
     if (!scene) return;
     places.clear();
-    scene.controller.abort(); scene.cityLoad?.abort();
+    scene.controller.abort();
     for (const band of scene.bands) {
       band.imagery?.abort();
       clearTimeout(band.paintTimer);
@@ -179,7 +177,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   function paintGround(band) {
     const {map,image}=band;
     const showPressure=get('pressure').checked && band.weather;
-    if (!showPressure) {
+    const flatten=graphics.software && scene.mapStyle==='aerial';
+    if (!showPressure && !flatten) {
       graphics.setBasemap(image,band.index);
       return;
     }
@@ -188,9 +187,13 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       band.composite.width=image.width; band.composite.height=image.height;
     }
     const ctx=band.composite.getContext('2d');
+    if (flatten) ctx.drawImage(band.fallback,0,0);
+    else ctx.clearRect(0,0,image.width,image.height);
     ctx.drawImage(image,0,0);
-    band.pressure ??=pressureOverlay(map,data,pressureStep,pressureLineColor);
-    ctx.drawImage(band.pressure,0,0);
+    if (showPressure) {
+      band.pressure ??=pressureOverlay(map,data,pressureStep,pressureLineColor);
+      ctx.drawImage(band.pressure,0,0);
+    }
     graphics.setBasemap(band.composite,band.index);
   }
   function uploadAmedas(band) {
@@ -253,24 +256,25 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const status=[];
     if (graphics?.software) status.push('CPU描画では地形を簡略化し、風の本数を減らしています。');
     if (scene.bands[0].imageryMissing) status.push('地図タイル未取得 · 簡易地図を表示');
-    if (get('buildings').checked) {
-      if (view.radius>sceneBuildingLimit) status.push('拡大すると建物を表示');
-      else if (scene.buildingStatus) status.push(scene.buildingStatus);
-    }
     get('ground-info').textContent=status.join(' · ');
-    get('building-credit').hidden=!get('labels').checked && (!get('buildings').checked || view.radius>sceneBuildingLimit);
+    get('labels-credit').hidden=!get('labels').checked;
   }
   function changeMap(previous=[]) {
     if (!scene) return;
     const style=get('map').value;
     scene.mapStyle=style;
+    imagery.beginFrame();
     for (const band of scene.bands) {
       band.imagery?.abort();
       const request=new AbortController();
       band.imagery=request; band.imageryMissing=false;
       const ctx=band.image.getContext('2d');
-      ctx.drawImage(band.fallback,0,0);
-      if (previous.length && band.index<3 && band.weather) carryFlightMap(ctx,band.map,previous);
+      // Keep missing photos transparent. The coast diagram is drawn only
+      // after both photo resolutions have been sampled, never copied forward.
+      const photo=style==='aerial';
+      if (photo) ctx.clearRect(0,0,band.image.width,band.image.height);
+      else ctx.drawImage(band.fallback,0,0);
+      if (previous.length && (photo || band.index<3)) carryFlightMap(ctx,band.map,previous,photo);
       // paint() draws cached original pixels before it awaits missing tiles.
       imagery.paint(band.map,style,ctx,request.signal,()=>queueGround(band)).then(received=>{
         if (request.signal.aborted) return;
@@ -279,27 +283,6 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       paintGround(band);
     }
     refresh(); mapStatus();
-  }
-  function uploadBuildings() {
-    if (!scene?.buildings) return;
-    const ground=(x,y)=>surfaceHeight([grid.lon+x/grid.kx,grid.lat+y/KM_LAT]);
-    graphics.upload('buildings',buildingMesh(scene.buildings,ground),'TRIANGLES'); refresh();
-  }
-  async function buildings() {
-    if (!scene) return;
-    const target=scene;
-    target.cityLoad?.abort(); target.buildings=null;
-    graphics.upload('buildings',[],'TRIANGLES'); refresh();
-    if (!get('buildings').checked || view.radius>sceneBuildingLimit) {mapStatus();return;}
-    const request=new AbortController();
-    target.cityLoad=request; target.buildingStatus='建物を読み込み中…'; mapStatus();
-    try {
-      const shapes=await loadBuildings(target.bands[0].map,grid,request.signal);
-      if (scene!==target || request.signal.aborted) return;
-      target.buildings=shapes; target.buildingStatus=shapes.length ? '建物の高さは推定を含みます' : 'この範囲の建物データなし';
-      uploadBuildings();
-    } catch { if (scene===target && !request.signal.aborted) target.buildingStatus='建物データを取得できません'; }
-    mapStatus();
   }
   get('map').onchange=()=>changeMap();
   const redrawGround=()=>{scene?.bands.forEach(paintGround);refresh();};
@@ -330,7 +313,6 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     updatePressure();
   };
   get('amedas').onchange=updateAmedas;
-  get('buildings').onchange=buildings;
   get('solar').onchange=()=>{updateSun();refresh();};
   get('relief').onchange=()=>cameraChanged();
 
@@ -343,7 +325,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
 
   function render() {
     if (dialog.open && graphics) {
-      const refiningClouds=graphics.render(view,grid,layers,elapsed,scene?.bands,data?.overview,Boolean(bird) && get('map').value==='aerial');
+      const refiningClouds=graphics.render(view,grid,layers,elapsed,scene?.bands,data?.overview,get('map').value==='aerial');
       if (refiningClouds) redraw=true;
       if (grid) for (const {toggle,color,width,id,overlay} of groundLines) {
         if (!toggle.checked) continue;
@@ -746,10 +728,11 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     // Reuse the last measured terrain at the same location while new DEM
     // tiles arrive. Only one previous sampler per band is retained.
     const previousDem=scene?.bands.map(band=>band.dem ?? band.previousDem) ?? [];
-    // Only keep the immediately preceding ground images during this rebuild.
-    // The fourth ring supplies the leading edge of the third at cruise speed.
-    const previousMaps=bird && scene && scene.mapStyle===get('map').value && scene.mapStyle!=='simple'
-      ? scene.bands.slice(0,4).filter(b=>b.weather).map(({map,image})=>({map,image})) : [];
+    // Preserve geographic coverage across all photo rings, including the
+    // middle distance in front of a low flying camera.
+    const previousMaps=scene && scene.mapStyle===get('map').value &&
+      (scene.mapStyle==='aerial' || (bird && scene.mapStyle!=='simple'))
+      ? scene.bands.map(({map,image})=>({map,image})) : [];
     stopGround();
     graphics.clear();
     const nearRadius=detailRadius();
@@ -765,21 +748,28 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       const band={grid:g,index,map,fallback,image,previousDem:previousDem[index],weather,inner};
       target.bands.push(band);
       const elevation=world ? ()=>0 : point=>surfaceHeight(point)||0;
-      function uploadTerrain(subdivisions) {
-        const indexed=Boolean(bird) && phone.matches && !graphics.software;
+      // Never replace the measured near mesh with the coarse starting mesh
+      // while waiting for tiles along the leading edge.
+      const subdivisions=graphics.software ? (world ? 80 : index===0 ? 72 : 32) : (world ? 128 : index===0 ? 144 : 64);
+      function uploadTerrain() {
+        const indexed=!graphics.software;
         const {vertices,indices,heightAt}=terrainMesh(g,elevation,subdivisions,indexed);
         band.terrainHeight=heightAt;
         graphics.upload('terrain',vertices,'TRIANGLES',index,indices);
         if (get('amedas').checked && stations) uploadAmedas(band);
       }
-      uploadTerrain(graphics.software ? (world ? 80 : 32) : (world ? 128 : 64));
-      if (!world) loadElevation(map,target.controller.signal).then(dem=>{
-        if (scene!==target || !dem) return;
-        band.dem=dem; places.invalidate();
-        uploadTerrain(graphics.software ? (index===0 ? 72 : 32) : (index===0 ? 144 : 64));
+      band.uploadTerrain=uploadTerrain;
+      if (world) return;
+      const {dem,ready}=loadElevation(map,target.controller.signal,band.previousDem);
+      band.dem=dem;
+      if (band.previousDem?.zoom===dem.zoom) band.previousDem=null;
+      ready.then(changed=>{
+        if (scene!==target || !changed) return;
+        places.invalidate();
+        uploadTerrain();
         borders.invalidateTerrain();
         focusHeight();
-        if (index===0) {uploadBuildings();readout();updateWindCoverage();}
+        if (index===0) {readout();updateWindCoverage();}
         else readCameraHeight();
         refresh();
       });
@@ -788,7 +778,11 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     // Concentric maps cover the near field at street resolution and the
     // distance at regional resolution. A full sphere fills the far horizon.
     let previous=grid;
-    for (let radius=nearRadius*4;radius<3500;radius*=4) {
+    // Insert an intermediate photo ring without moving the existing regional
+    // layers. This halves the near-to-middle jump in ground pixel size.
+    const intermediate=get('map').value==='aerial' && !graphics.software;
+    for (let scale=intermediate ? 2 : 4;nearRadius*scale<3500;scale=scale===2 ? 4 : scale*4) {
+      const radius=nearRadius*scale;
       const g=volumeGrid(data,grid.lon,grid.lat,radius,17);
       addBand(g,1024,true,[previous.step*(previous.nx-1)/2,previous.step*(previous.ny-1)/2]);
       previous=g;
@@ -799,10 +793,13 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       addBand(g,1024,true,[previous.step*(previous.nx-1)/2,previous.step*(previous.ny-1)/2]);
     }
     addBand({lon:0,lat:0,kx:KM_LAT,nx:65,ny:33,step:360*KM_LAT/64},512,false,null,true);
+    // Populate all samplers before the first mesh, so missing near samples
+    // can use actual wider terrain instead of the forecast model elevation.
+    for (const band of target.bands) band.uploadTerrain();
     graphics.upload('sun',[0,0,0,1,.9,.64,0,0,0,0,0],'POINTS');
     focusHeight();changeMap(previousMaps);
     previousMaps.length=0;
-    buildings();places.load(target);
+    places.load(target);
     for (const id of Object.keys(layers)) buildLayer(id);
     readout(); legend(); refresh();
   }

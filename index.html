@@ -11,7 +11,7 @@
   <link rel="icon" href="bousai-wx-lab-icon.png" type="image/png">
   <meta name="referrer" content="no-referrer">
   <link rel="canonical" href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/">
-  <script type="module" src="forecast-3d.js?v=flight-4"></script>
+  <script type="module" src="forecast-3d.js?v=flight-5"></script>
 </head>
 <body>
   <dialog open id="volume-dialog" aria-labelledby="volume-title">
@@ -49,7 +49,7 @@
         <div class="volume-site"><strong id="volume-location"></strong></div>
         <div id="volume-message" role="status" hidden></div>
         <div id="volume-scale"></div>
-        <div class="volume-credit"><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a><span id="volume-building-credit" hidden> · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a></span></div>
+        <div class="volume-credit"><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a><span id="volume-labels-credit" hidden> · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a></span></div>
       </div>
       <section class="flight-panel" aria-label="飛行操作">
         <div class="flight-info">
@@ -160,7 +160,6 @@
             <label>等圧線の色 <input type="color" id="volume-pressure-color" value="#f9fbff"></label>
             <button type="button" id="volume-pressure-reset">既定に戻す</button>
           </div>
-          <label><input type="checkbox" id="volume-buildings" checked> 近景の建物</label>
           <small id="volume-ground-info"></small>
           <label><input type="checkbox" id="volume-solar" checked> 太陽高度を再現</label>
           <small id="volume-sun-info"></small>
@@ -179,7 +178,7 @@
           <p>鉛直風速では流線に沿って、下降を寒色、上昇を暖色で示します。既定の5色はゼロ付近の弱い動きも見分けやすい配色です。</p>
           <p>「鉛直流の情報を表示」で先端の丸印を流線の色分けと独立して切り替えられます。上昇・ほぼ水平・下降の印の色も個別に変更できます。小さな白丸は地上10 mや個別に選んだ気圧面の水平風です。オフにすると白丸を含む先端の印が消えます。</p>
           <p>湿数では、モデルの気温と相対湿度から求めた湿数が指定値以下の領域を表示します。</p>
-          <p>地形には国土地理院の標高を使い、未提供域はモデル標高で補います。等圧線は海面更正気圧です。街区まで拡大すると建物の外形と高さを立体表示します。高さには推定値を含み、建物の周囲の風は予報モデルの解像度です。</p>
+          <p>地形には国土地理院の標高を使い、未提供域はモデル標高で補います。等圧線は海面更正気圧です。</p>
           <p>アメダス地点は<a href="https://www.jma.go.jp/bosai/amedas/const/amedastable.json">気象庁の地点一覧</a>の座標をもとに、地表に黄色い丸で示します。遠くでは丸を小さく描き、近くでは地点名も表示します。</p>
           <p>「海岸線」と「県境」は雲の手前に表示し、それぞれ色と太さを調整できます。日本の海岸線は<a href="https://maps.gsi.go.jp/development/vt.html">国土地理院最適化ベクトルタイル</a>の海域と海岸線から作成し、近づくと表示範囲に応じて詳しくなります。海外などの広域の海岸線は<a href="https://www.naturalearthdata.com/about/terms-of-use/">Natural Earth</a>、県境は国土地理院最適化ベクトルタイルの行政区画界線を加工して使用しています。</p>
           <p>「太陽高度を再現」をオンにすると、予報日時に応じた太陽の位置と日照を表示します。太陽の方位と高度は中心地点を基準に、実時間と同じ速さで変わります。夜間も地図を読める明るさを保ちます。</p>

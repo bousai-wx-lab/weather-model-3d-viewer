@@ -173,16 +173,34 @@ export async function fetchTile(url,signal) {
   return response;
 }
 
+// The first GPU frame can occupy the main thread for longer than a tile
+// deadline. Start the network clocks after the synchronous scene build and
+// retry a timed-out read once, only while this footprint is still current.
+const afterSceneBuild=()=>new Promise(resolve=>setTimeout(resolve,0));
+async function rasterBlob(url,signal) {
+  try {
+    return await (await fetchTile(url,signal)).blob();
+  } catch (error) {
+    if (signal.aborted || error.name!=='TimeoutError') throw error;
+    return (await fetchTile(url,signal)).blob();
+  }
+}
+
 // Keep original decoded tiles, so repeated camera moves never resample a
 // resampled image. A 128-tile cache holds at most 32 MiB of RGBA pixels.
 export function createGroundImagery() {
   const cache=new Map();
+  // Reserve space for the current near and middle fields. Regional tiles
+  // finishing last must not evict the originals under the camera.
+  const protectedKeys=new Set();
+  function beginFrame() { protectedKeys.clear(); }
   function find(key) {
     const entry=cache.get(key);
     if (entry) { cache.delete(key); cache.set(key,entry); }
     return entry;
   }
   function clear() {
+    beginFrame();
     for (const {image} of cache.values()) image.close();
     cache.clear();
   }
@@ -193,6 +211,10 @@ export function createGroundImagery() {
     const z=clamp(Math.floor(map.zoom),source.min,source.max);
     const tiles=visibleTiles(map,z);
     const prefix=source.path+'/';
+    for (const tile of tiles) {
+      if (protectedKeys.size>=108) break;
+      protectedKeys.add(prefix+tile.key);
+    }
     const details=new Map();
     // A sharp tile fetched for the previous near field can still cover part
     // of the current mid-distance field. Keep those details over coarser data.
@@ -222,10 +244,19 @@ export function createGroundImagery() {
         received=true;
       } else {
         missing.push(tile);
-        for (let parentZoom=z-1;parentZoom>=source.min;parentZoom--) {
+        // Very distant zooms can turn a whole district into just a few
+        // stretched pixels. Only fill holes behind the retained photograph.
+        const min=style==='aerial' ? Math.max(source.min,z-3) : source.min;
+        for (let parentZoom=z-1;parentZoom>=min;parentZoom--) {
           const scale=2**(z-parentZoom);
           const parent=find(prefix+parentZoom+'/'+Math.floor(tile.x/scale)+'/'+Math.floor(tile.y/scale));
-          if (parent) { drawRasterTile(ctx,map,{...tile,...parent}); received=true; break; }
+          if (parent) {
+            if (style==='aerial') ctx.globalCompositeOperation='destination-over';
+            drawRasterTile(ctx,map,{...tile,...parent});
+            ctx.globalCompositeOperation='source-over';
+            received=true;
+            break;
+          }
         }
       }
       if (details.has(tile.key)) {
@@ -233,12 +264,13 @@ export function createGroundImagery() {
         if (drawDetails(tile)) received=true;
       }
     }
+    if (missing.length) await afterSceneBuild();
     await visitTiles(missing,signal,async tile=>{
       const key=prefix+tile.key;
       let entry=find(key);
       if (!entry) {
-        const response=await fetchTile(RASTER_ROOT+key+'.'+source.format,signal);
-        const image=await createImageBitmap(await response.blob());
+        const blob=await rasterBlob(RASTER_ROOT+key+'.'+source.format,signal);
+        const image=await createImageBitmap(blob);
         if (signal.aborted || image.width!==256 || image.height!==256) { image.close(); return; }
         entry=find(key);
         if (entry) image.close();
@@ -246,8 +278,11 @@ export function createGroundImagery() {
           entry={image,source:tile};
           cache.set(key,entry);
           if (cache.size>128) {
-            const oldest=cache.keys().next().value;
-            cache.get(oldest).image.close(); cache.delete(oldest);
+            for (const oldest of cache.keys()) {
+              if (protectedKeys.has(oldest)) continue;
+              cache.get(oldest).image.close(); cache.delete(oldest);
+              break;
+            }
           }
         }
       }
@@ -258,25 +293,52 @@ export function createGroundImagery() {
     });
     return received;
   }
-  return {paint,clear};
+  return {beginFrame,paint,clear};
 }
 
-export async function loadElevation(map,signal) {
-  const z=clamp(Math.round(map.zoom-Math.log2(map.width/360)),1,14), count=2**z;
+// Reuse the decoded samples of overlapping tiles synchronously. Keep only
+// tiles inside the new footprint, never a chain of previous samplers.
+export function loadElevation(map,signal,previous) {
+  const z=clamp(Math.round(map.zoom-Math.log2(map.width/360)),1,14);
+  const count=2**z;
   const images=new Map();
+  const missing=[];
+  for (const tile of visibleTiles(map,z)) {
+    const key=tile.y*count+tile.x;
+    const data=previous?.images.get(key);
+    if (previous?.zoom===z && data) images.set(key,data);
+    else missing.push(tile);
+  }
+  const dem=elevationSampler(z,images);
+  const ready=fillElevation(missing,signal,count,images);
+  return {dem,ready};
+}
+
+async function fillElevation(missing,signal,count,images) {
+  if (!missing.length) return false;
+  await afterSceneBuild();
+  if (signal.aborted) return false;
+  const incoming=new Map();
   const canvas=document.createElement('canvas');
   canvas.width=canvas.height=256;
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
-  await visitTiles(visibleTiles(map,z),signal,async tile=>{
-    const response=await fetchTile(RASTER_ROOT+'dem_png/'+tile.key+'.png',signal);
-    const image=await createImageBitmap(await response.blob(),{colorSpaceConversion:'none',premultiplyAlpha:'none'});
+  await visitTiles(missing,signal,async tile=>{
+    const blob=await rasterBlob(RASTER_ROOT+'dem_png/'+tile.key+'.png',signal);
+    const image=await createImageBitmap(blob,{colorSpaceConversion:'none',premultiplyAlpha:'none'});
     try {
       if (signal.aborted || image.width!==256 || image.height!==256) return;
       ctx.clearRect(0,0,256,256); ctx.drawImage(image,0,0);
-      images.set(tile.y*count+tile.x,ctx.getImageData(0,0,256,256).data);
+      incoming.set(tile.y*count+tile.x,ctx.getImageData(0,0,256,256).data);
     } finally { image.close(); }
   });
-  if (!images.size) return null;
+  if (signal.aborted) return false;
+  // Switch the camera height samples and the mesh in the same frame.
+  for (const [key,data] of incoming) images.set(key,data);
+  return incoming.size>0;
+}
+
+function elevationSampler(z,images) {
+  const count=2**z;
   function pixel(x,y) {
     if (x<0 || y<0 || x>=count*256 || y>=count*256) return NaN;
     const data=images.get(Math.floor(y/256)*count+Math.floor(x/256));
@@ -285,7 +347,7 @@ export async function loadElevation(map,signal) {
     const n=data[i]*65536+data[i+1]*256+data[i+2];
     return !data[i+3] || n===8388608 ? NaN : (n>8388608?n-16777216:n)*.01;
   }
-  return ([lon,lat])=>{
+  function sample([lon,lat]) {
     const x=xIndex(lon,count)*256-.5, y=yIndex(lat,count)*256-.5;
     const i=Math.floor(x), j=Math.floor(y), fx=x-i, fy=y-j;
     let sum=0,total=0;
@@ -294,7 +356,8 @@ export async function loadElevation(map,signal) {
       if (Number.isFinite(h)) {sum+=w*h;total+=w;}
     }
     return total ? sum/total : NaN;
-  };
+  }
+  return Object.assign(sample,{zoom:z,images});
 }
 
 const pressureCache=new WeakMap();

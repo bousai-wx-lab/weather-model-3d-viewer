@@ -1,7 +1,6 @@
 import { Protobuf, decodeGeometry, latitude, longitude, visibleTiles } from './basemap.js?v=volume-ground-2';
-import { tileTemplate, tileValue } from './volume-buildings.js?v=volume-places';
 import { clamp, earthRadius } from './volume-data.js?v=volume-horizon';
-import { fetchTile, visitTiles } from './volume-ground.js?v=volume-horizon';
+import { fetchTile, visitTiles } from './volume-ground.js?v=flight-5';
 
 const decoder=new TextDecoder();
 const cache=new Map();
@@ -9,6 +8,28 @@ const placeRank={country:0,state:1,city:2,town:3,village:4,suburb:5,quarter:6,ne
 const interest={park:'park',garden:'park',national_park:'park',hospital:'medical',clinic:'medical',
   railway:'station',station:'station',airport:'station',peak:'peak',university:'place',museum:'place'};
 const radians=Math.PI/180;
+
+const tileHost='https://tiles.openfreemap.org';
+let placeTemplate;
+async function tileTemplate(signal) {
+  if (placeTemplate) return placeTemplate;
+  const json=await (await fetchTile(tileHost+'/planet',signal)).json();
+  const url=json.tiles?.[0];
+  if (typeof url!=='string' || !url.startsWith(tileHost+'/planet/') || !url.endsWith('/{z}/{x}/{y}.pbf')) throw new Error('地名タイル未取得');
+  return placeTemplate=url;
+}
+
+function tileValue(bytes) {
+  for (const [type,val] of new Protobuf(bytes).fields()) {
+    if (type===1) return decoder.decode(val);
+    if (type===2 || type===3) {
+      const data=new DataView(val.buffer,val.byteOffset,val.byteLength);
+      return type===2 ? data.getFloat32(0,true) : data.getFloat64(0,true);
+    }
+    if (type===4 || type===5 || type===7) return val;
+    if (type===6) return val%2 ? -(val+1)/2 : val/2;
+  }
+}
 
 function tileNames(data,tile) {
   const result=[];

@@ -1,6 +1,6 @@
 // Software rendering uses one camera and one resolution for every pose.
 import { clamp } from './volume-data.js?v=camera-height';
-import { drawCanvasWeather } from './volume-render.js?v=near-wind-v33';
+import { drawCanvasWeather } from './volume-render.js?v=flight-5';
 import { camera, paintMesh } from './volume-ground-cpu.js?v=cloud-steady-v15';
 import { paintClouds } from './volume-cloud-cpu.js?v=cloud-profiles-v22';
 
@@ -18,8 +18,8 @@ export function canvasGraphics(canvas) {
   let scene, cloud, revision=0, terrainRevision=0;
   function upload(name,vertices,mode,band=0) {
     buffers.set(band+'/'+name,vertices);
-    if (name==='terrain' || name==='buildings') terrainRevision++;
-    if (['terrain','buildings','wet','freezing'].includes(name)) revision++;
+    if (name==='terrain') terrainRevision++;
+    if (['terrain','wet','freezing'].includes(name)) revision++;
   }
   function setBasemap(image,band) {
     const map=image.getContext('2d');
@@ -60,8 +60,6 @@ export function canvasGraphics(canvas) {
       const mesh=buffers.get(band.index+'/terrain');
       if (mesh) paintMesh(scene,band,mesh,textures.get(band.index));
     }
-    const buildings=buffers.get('0/buildings');
-    if (buildings) paintMesh(scene,bands[0],buildings);
     for (const name of ['freezing','wet']) {
       const style=layers[name];
       if (!style.on) continue;
