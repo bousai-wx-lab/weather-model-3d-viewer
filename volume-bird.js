@@ -30,8 +30,9 @@ export function drawBird(canvas, { phase, bank, climb, grounded, lift, shadow, t
   // The camera follows part of the dive. The neck has its own pitch.
   const tilt = .59 + (.29-.24*rise)*air*(1-brake) + .61*dive - .39*g - .44*brake*air;
   const flap = beat*sin(phase)+brake*(.52-.49*brace)+.7*push-.55*pulse(launch,.34,.47,.63);
-  const zoom = 1 + .83*(1-open)**2 - air*(.17*abs(bank)+.045*beat);
-  const center = 75+g*4+dive*4+5*brace-6*push+brake*6+air*(flap*(2.4+4*abs(bank))-2*cos(phase)*beat);
+  // Reserve space for a full stroke without moving or scaling the body on each beat.
+  const zoom = 1 + .83*(1-open)**2 - air*(.17*abs(bank)+.045);
+  const center = 75+g*4+dive*4+5*brace-6*push+brake*6;
   const cp = cos(pitch), sp = sin(pitch), cr = cos(roll), sr = sin(roll);
   const cy = cos(yaw), sy = sin(yaw), ct = cos(tilt), st = sin(tilt);
 

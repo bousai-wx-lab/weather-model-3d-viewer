@@ -1,6 +1,6 @@
 import { drawAirplane } from './volume-airplane.js?v=flight-4';
 import { drawSkyHero } from './volume-sky-hero.js?v=flight-4';
-import { drawBird } from './volume-bird.js?v=terrain-lines-1';
+import { drawBird } from './volume-bird.js?v=stable-eagle-1';
 import { oceanGrid } from './volume-cloud-patterns.js?v=cloud-profiles-v22';
 import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=flight-smooth-1';
 import { canvasGraphics } from './volume-canvas.js?v=flight-smooth-1';
