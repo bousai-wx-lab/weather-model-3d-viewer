@@ -1,10 +1,10 @@
 import { cloudSpace, cloudSpaceGLSL } from './volume-cloud-space.js?v=cloud-profiles-v22';
-import { cloudProjection, coverGLSL } from './volume-reprojection.js?v=cloud-profiles-v22';
-import { cloudScheduler } from './volume-gpu.js?v=cloud-steady-v15';
-import { gradientDirections } from './volume-clouds.js?v=cloud-profiles-v22';
+import { cloudProjection, coverGLSL } from './volume-reprojection.js?v=flight-smooth-1';
+import { cloudScheduler } from './volume-gpu.js?v=flight-smooth-1';
+import { gradientDirections } from './volume-clouds.js?v=flight-smooth-1';
 import { camera } from './volume-ground-cpu.js?v=cloud-steady-v15';
 import { horizontalThreshold, windStride } from './volume-wind-colors.js?v=wind-vertical-v29';
-import { atHeight, clamp, earthRadius, freezingPolygon, KM_LAT, rainSource, windNode, windStep } from './volume-data.js?v=wind-trails-v26';
+import { atHeight, clamp, earthRadius, freezingPolygon, KM_LAT, kmLongitude, rainSource, windNode, windStep } from './volume-data.js?v=wind-trails-v26';
 
 const stationNear=120, stationFar=1400, stationShrink=.40;
 
@@ -737,20 +737,23 @@ function createRenderer(gl,notify) {
   }
   let currentOverview,profileTexture;
   const atmosphereTextures=[];
-  function bindOverview(overview) {
-    if (overview===currentOverview) return;
-    field.clear();
-    cloudKey=null;
-    notify('');
-    currentOverview=overview;
-    while (atmosphereTextures.length) gl.deleteTexture(atmosphereTextures.pop());
-    profileTexture=null;
-    if (!overview) return;
+  let uploading=false;
+  function bindOverview(overview,flight=false) {
+    if (overview!==currentOverview) {
+      field.clear();
+      cloudKey=null;
+      notify('');
+      currentOverview=overview;
+      while (atmosphereTextures.length) gl.deleteTexture(atmosphereTextures.pop());
+      profileTexture=null;
+      uploading=!!overview;
+    }
+    if (!uploading) return false;
     const {grid,styleGrid}=overview;
-    const space=cloudSpace(overview);
+    const space=overview.space ?? cloudSpace(overview);
     const atlas=[0,0,0,0,styleGrid[4]*8,styleGrid[5]*8];
     gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
-    for (const [unit,name,format,dims,pixels] of [
+    const images=[
       [0,'basemap',gl.RGBA,atlas,overview.volume],
       [3,'cloudAmount',gl.RGBA,grid,overview.guide],
       [4,'overviewForm',gl.RGBA,atlas,overview.shape],
@@ -758,7 +761,11 @@ function createRenderer(gl,notify) {
       [6,'cloudWeather',gl.RGBA,atlas,overview.weather],
       [7,'overviewMotifs',gl.RGBA,[0,0,0,0,space.width,space.height],space.pixels],
       [1,'outerBasemap',gl.RGBA,overview.fieldGrid,overview.detail],
-    ]) {
+    ];
+    // Upload one atlas per flight frame. Publish only the complete set
+    // to the cloud shader and discard any superseded set on time change.
+    do {
+      const [unit,name,format,dims,pixels]=images[atmosphereTextures.length];
       const texture=gl.createTexture(); atmosphereTextures.push(texture);
       if (unit===0) profileTexture=texture;
       gl.activeTexture(gl.TEXTURE0+unit);
@@ -769,9 +776,11 @@ function createRenderer(gl,notify) {
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
       gl.uniform1i(uniforms[name],unit);
-    }
+      uploading=atmosphereTextures.length<images.length;
+    } while (uploading && !flight);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);
     gl.activeTexture(gl.TEXTURE0);
+    if (uploading) return true;
     const [west,south,dx,dy,nx,ny]=styleGrid;
     gl.uniform4f(uniforms.worldUV,(west-.5*dx-135)*91,(south-.5*dy-36)*KM_LAT,dx*nx*91,dy*ny*KM_LAT);
     gl.uniform2f(uniforms.profileSize,styleGrid[4],styleGrid[5]);
@@ -782,47 +791,65 @@ function createRenderer(gl,notify) {
   function geographicUV(uniform,[west,south,dx,dy,nx,ny]) {
     gl.uniform4f(uniform,(.5-west/dx)/nx,(.5-south/dy)/ny,1/(nx*dx),1/(ny*dy));
   }
-  const textures = new Map();
+  // Only current entries can be drawn. After a recenter, reclaim storage by
+  // band and layer, never pixels or geometry from the previous location.
+  let textures=new Map(), spareTextures=new Map();
+  let buffers=new Map(), spareBuffers=new Map();
+  const pendingMaps=new Map();
   let smallMap;
-  function bindSimpleMap(band) {
+  function prepareSimpleMap(band) {
     const key='coast-'+band.index;
-    if (!textures.has(key)) {
+    if (textures.get(key)?.source!==band.fallback) {
       if (!smallMap) {
         smallMap=document.createElement('canvas');
         smallMap.width=smallMap.height=256;
+        smallMap.getContext('2d').globalCompositeOperation='copy';
       }
       smallMap.getContext('2d').drawImage(band.fallback,0,0,256,256);
-      setBasemap(smallMap,key);
+      // All coast bands share this scratch canvas. Copy each one now.
+      uploadMap(smallMap,key);
+      textures.get(key).source=band.fallback;
     }
-    gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D,textures.get(key));
-    gl.uniform1i(uniforms.gradients,2);
   }
   const anisotropy=gl.getExtension('EXT_texture_filter_anisotropic');
   const maxAnisotropy=anisotropy && Math.min(8,gl.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT));
   function setBasemap(image, band=0) {
-    const existing=textures.get(band);
+    // Tile, pressure and style updates can coalesce while the GPU is busy.
+    // A mutable canvas may change even when its identity stays the same.
+    pendingMaps.set(band,image);
+  }
+  function uploadMap(image,band) {
+    let slot=textures.get(band) ?? spareTextures.get(band);
+    const fresh=!slot;
+    if (fresh) slot={texture:gl.createTexture()};
+    else spareTextures.delete(band);
     gl.activeTexture(gl.TEXTURE0);
-    if (existing) {
-      gl.bindTexture(gl.TEXTURE_2D,existing);
-      gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,image);
-    } else {
-      const texture=gl.createTexture();
-      textures.set(band,texture);
-      gl.bindTexture(gl.TEXTURE_2D,texture);
+    gl.bindTexture(gl.TEXTURE_2D,slot.texture);
+    if (fresh) {
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
       if (anisotropy) gl.texParameterf(gl.TEXTURE_2D,anisotropy.TEXTURE_MAX_ANISOTROPY_EXT,maxAnisotropy);
     }
+    if (slot.width===image.width && slot.height===image.height) {
+      gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,image);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+      slot.width=image.width;
+      slot.height=image.height;
+    }
     gl.generateMipmap(gl.TEXTURE_2D);
+    textures.set(band,slot);
   }
-  const buffers = new Map();
-  function disposeBatch(batch) {
-    gl.deleteBuffer(batch.buffer);
-    if (batch.indices) gl.deleteBuffer(batch.indices);
+  function releaseSpares() {
+    for (const batch of spareBuffers.values()) {
+      gl.deleteBuffer(batch.buffer);
+      if (batch.indices) gl.deleteBuffer(batch.indices);
+    }
+    spareBuffers.clear();
+    for (const slot of spareTextures.values()) gl.deleteTexture(slot.texture);
+    spareTextures.clear();
   }
   // Cache cloud radiance independently of the animated wind overlay. The two
   // offscreen images hold the opaque scene distance and premultiplied cloud.
@@ -877,6 +904,12 @@ function createRenderer(gl,notify) {
   }
   function clear(close=false) {
     groundReady=false;
+    pendingMaps.clear();
+    // A second clear can arrive before the next draw. Keep at most one
+    // generation of spares, including when a forecast load is cancelled.
+    releaseSpares();
+    [buffers,spareBuffers]=[spareBuffers,buffers];
+    [textures,spareTextures]=[spareTextures,textures];
     if (close && lineBuffer) { gl.deleteBuffer(lineBuffer); lineBuffer=null; }
     cloudKey=null;
     notify('');
@@ -887,40 +920,54 @@ function createRenderer(gl,notify) {
       scheduler.reset();
       if (directionsTexture) gl.deleteTexture(directionsTexture);
       directionsTexture=null;
+      bindOverview(null);
+      releaseSpares();
+      smallMap=null;
     }
-    if (close) bindOverview(null);
-    for (const batch of buffers.values()) disposeBatch(batch);
-    buffers.clear();
-    for (const texture of textures.values()) gl.deleteTexture(texture);
-    textures.clear();
   }
   function upload(layer, vertices, mode, band=0, indices=null) {
     if (layer==='terrain') terrainRevision++;
     const name=band+'/'+layer;
     const dynamic=layer==='windMotion' || layer==='wind';
     const data=vertices instanceof Float32Array ? vertices : new Float32Array(vertices);
-    const batch=buffers.get(name) ?? {buffer:gl.createBuffer(),mode:gl[mode]};
+    const batch=buffers.get(name) ?? spareBuffers.get(name) ?? {buffer:gl.createBuffer()};
+    spareBuffers.delete(name);
+    batch.mode=gl[mode];
     batch.stride=dynamic ? windStride : 11;
     batch.count=indices ? indices.length : data.length/batch.stride;
     if (indices) {
       batch.indices ??=gl.createBuffer();
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,batch.indices);
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
+      if (batch.indexBytes===indices.byteLength && indices.length) {
+        gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER,0,indices);
+      } else {
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
+        batch.indexBytes=indices.byteLength;
+      }
     } else if (batch.indices) {
       gl.deleteBuffer(batch.indices);
       batch.indices=null;
+      batch.indexBytes=0;
     }
     gl.bindBuffer(gl.ARRAY_BUFFER,batch.buffer);
     if (dynamic) {
       if (!batch.capacity || batch.capacity<data.byteLength) {
-        batch.capacity=Math.max(4,data.buffer.byteLength);
+        // A visible prefix may be tiny compared with the entire history.
+        // Grow geometrically with actual submissions, never reserve the
+        // maximum possible trajectory budget on a mobile GPU.
+        batch.capacity=Math.max(4096,2**Math.ceil(Math.log2(Math.max(1,data.byteLength))));
         gl.bufferData(gl.ARRAY_BUFFER,batch.capacity,gl.DYNAMIC_DRAW);
       }
       if (data.length) gl.bufferSubData(gl.ARRAY_BUFFER,0,data);
-    } else gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+    } else if (batch.capacity===data.byteLength && data.length) {
+      gl.bufferSubData(gl.ARRAY_BUFFER,0,data);
+    } else {
+      gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+      batch.capacity=data.byteLength;
+    }
     buffers.set(name,batch);
   }
-  function render(view, grid, layers, clock, bands, overview, flightPhoto=false) {
+  function render(view, grid, layers, clock, bands, overview, flightPhoto=false, flight=false) {
     groundReady=false;
     if (scheduler.busy()) return true;
     const ratio = Math.min(devicePixelRatio || 1, 2);
@@ -932,8 +979,20 @@ function createRenderer(gl,notify) {
     gl.clearColor(.044+.19*daylight,.074+.30*daylight,.108+.38*daylight,1);
     gl.depthMask(true);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    bindOverview(overview);
-    if (!grid) return;
+    const pendingClouds=bindOverview(overview,flight);
+    if (!grid || !bands?.length) {
+      releaseSpares();
+      return;
+    }
+    // Finish all uploads before sampling any band. No mipmap work for
+    // superseded frames, and no interleaved canvas copies during drawing.
+    for (const [band,image] of pendingMaps) uploadMap(image,band);
+    pendingMaps.clear();
+    if (flightPhoto) {
+      for (const band of bands) prepareSimpleMap(band);
+      gl.uniform1i(uniforms.gradients,2);
+    }
+    if (spareBuffers.size || spareTextures.size) releaseSpares();
     const cloudRange=layers.clouds.range || 0;
     if (!layers.clouds.on || !layers.clouds.opacity || !overview?.volumeTop) notify('');
     gl.enable(gl.DEPTH_TEST);
@@ -988,7 +1047,6 @@ function createRenderer(gl,notify) {
         gl.drawElements(batch.mode,batch.count,gl.UNSIGNED_SHORT,0);
       } else gl.drawArrays(batch.mode,0,batch.count);
     };
-    if (!bands?.length) return;
     selectBand(bands[0]);
     if (view.sun?.[2]>0) {
       gl.depthMask(false);
@@ -1002,9 +1060,12 @@ function createRenderer(gl,notify) {
       selectBand(bands[i],true);
       gl.polygonOffset(2+i*2,2+i*2);
       const g=bands[i].grid, outer=bands[i+1]?.grid;
-      if (flightPhoto) bindSimpleMap(bands[i]);
+      if (flightPhoto) {
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D,textures.get('coast-'+i).texture);
+      }
       gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D,textures.get(outer ? i+1 : i));
+      gl.bindTexture(gl.TEXTURE_2D,textures.get(outer ? i+1 : i)?.texture ?? null);
       gl.uniform1i(uniforms.outerBasemap,1);
       if (outer) {
         const width=outer.step*(outer.nx-1),height=outer.step*(outer.ny-1);
@@ -1012,12 +1073,12 @@ function createRenderer(gl,notify) {
           .5+(g.lon-outer.lon)*outer.kx/width,.5-(g.lat-outer.lat)*KM_LAT/height);
       } else gl.uniform4f(uniforms.outerUV,0,0,0,0);
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D,textures.get(i));
+      gl.bindTexture(gl.TEXTURE_2D,textures.get(i)?.texture ?? null);
       draw('terrain',5,1);
     }
     gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.depthMask(false);
-    let refiningClouds=false;
+    let refiningClouds=pendingClouds;
     function drawAtmosphere() {
       const style=layers.clouds;
       const top=Math.min(24,overview.volumeTop/1000+.65);
@@ -1045,7 +1106,7 @@ function createRenderer(gl,notify) {
       },(f,kernel)=>{
         gl.uniform1f(uniforms.bakeHeight,kernel ? -2-f : (top+.5)*f*(.28+.72*f)-.5);
         drawScreen(12);
-      });
+      },flight);
       gl.viewport(0,0,width,height);
       if (refiningClouds) cloudKey=null;
       gl.enable(gl.BLEND);
@@ -1074,7 +1135,7 @@ function createRenderer(gl,notify) {
         // then stops at the terrain surface or exits into sky.
         for (const unit of [0,1]) {
           gl.activeTexture(gl.TEXTURE0+unit);
-          gl.bindTexture(gl.TEXTURE_2D,textures.get(0));
+          gl.bindTexture(gl.TEXTURE_2D,textures.get(0)?.texture ?? null);
         }
         for (let i=bands.length-1;i>=0;i--) {
           selectBand(bands[i],true); draw('terrain',11,1);
@@ -1105,7 +1166,10 @@ function createRenderer(gl,notify) {
       const style=layers[layer==='windMotion' ? 'wind' : layer];
       if (!style?.on || (layer==='windMotion' && !style.verticalFlow)) continue;
       if (layer==='clouds') {
-        if (style.opacity>0 && overview?.volumeTop>0) drawAtmosphere();
+        if (style.opacity>0 && overview?.volumeTop>0) {
+          if (pendingClouds) notify('雲の立体データを準備中');
+          else drawAtmosphere();
+        }
         continue;
       }
       gl.uniform1f(uniforms.clock,clock);
@@ -1128,10 +1192,10 @@ function createRenderer(gl,notify) {
     groundReady=true;
     return refiningClouds;
   }
-  return { clear, upload, render, setBasemap, drawGroundLines };
+  return { clear, upload, render, setBasemap, drawGroundLines, busy:scheduler.busy };
 }
 
-export function baseImage(grid,geometry,size) {
+export function baseImage(grid,geometry,size,originalSize=size) {
   const { nx, ny, lon, lat, kx, step } = grid;
   const width=(nx-1)*step, height=(ny-1)*step;
   const image=document.createElement('canvas');
@@ -1149,7 +1213,7 @@ export function baseImage(grid,geometry,size) {
     ctx.closePath();
   }
   ctx.fillStyle='#485f53'; ctx.fill();
-  ctx.lineWidth=1.45; ctx.strokeStyle='#b3cec2'; ctx.stroke();
+  ctx.lineWidth=1.45*size/originalSize; ctx.strokeStyle='#b3cec2'; ctx.stroke();
   return image;
 }
 
@@ -1223,22 +1287,29 @@ export function terrainMesh(grid,elevation,subdivisions,indexed=false) {
 // A whole trail is outside only if every node is beyond the same frustum
 // plane. Include both ends of the interpolated tip and keep a ribbon margin.
 // Cache immutable nodes only for this camera, never screen-space particles.
-function windVisibility(grid,pose,aspect) {
+function windVisibility(grid,pose,aspect,margin=1.02,pad=0) {
   const projection=camera(pose,aspect,1), scratch={}, stamp={};
-  const width=1.02*aspect/pose.lens,height=1.02/pose.lens;
+  const width=margin*aspect/pose.lens,height=margin/pose.lens;
   function mask(node) {
     if (node.stamp===stamp) return node.mask;
     const {depth,right,up}=projection.transform(grid,node.x,node.y,node.z,scratch);
     node.stamp=stamp;
-    node.mask=(depth<0 ? 1 : 0) | (right < -width*depth ? 2 : 0) | (right > width*depth ? 4 : 0)
-      | (up < -height*depth ? 8 : 0) | (up > height*depth ? 16 : 0);
+    const w=width*(depth+pad)+pad,h=height*(depth+pad)+pad;
+    node.mask=(depth < -pad ? 1 : 0) | (right < -w ? 2 : 0) | (right > w ? 4 : 0)
+      | (up < -h ? 8 : 0) | (up > h ? 16 : 0);
     return node.mask;
   }
   return (a,b,history)=>{
+    // Many frames advance within the same interval. Recheck only after
+    // the tip advances to a different interval, the tail grows, or the
+    // frustum changes. The cached stamp owns no references to particles.
+    const end=history[history.length-1].time;
+    if (a.clipStamp===stamp && a.clipEnd===end) return a.inView;
     let sides=mask(a);
     if (sides && b) sides&=mask(b);
     for (let i=history.length-1;sides && i>=0;i--) sides&=mask(history[i]);
-    return !sides;
+    a.clipStamp=stamp; a.clipEnd=end; a.inView=!sides;
+    return a.inView;
   };
 }
 
@@ -1251,9 +1322,56 @@ function windDiscShare(r) {
   return 1-f*(1.5-.5*f*f);
 }
 
+// A short Hermite arc through two consecutive samples of a single tracer.
+// Tangents use model seconds (negative towards the tail), km horizontally
+// and metres vertically. Exaggeration only affects the subdivision decision.
+function windArc(grid,layer,a,b,evolve,scale,view) {
+  const dt=b.time-a.time;
+  if (!(dt<0) || (a.u===b.u && a.v===b.v && a.w===b.w)) return null;
+  const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
+  const length2=dx*dx+dy*dy+dz*dz*scale*scale;
+  if (!(length2>0)) return null;
+  const range2=Math.max(a.x*a.x+a.y*a.y+((a.z-view.focusHeight)*scale)**2,
+    view.radius**2*(view.mode==='eye' ? .0025 : 1));
+  // Screen error estimate for a 600 CSS pixel high viewport. A short or
+  // straight chord needs no extra vertices, even when the wind accelerates.
+  const tolerance=range2*(.22/(300*view.lens))**2;
+  if (length2<4*tolerance) return null;
+  // Reject subpixel bends before doing latitude corrections or sampling
+  // the weather field. A constant acceleration displaces the midpoint by
+  // one eighth of the velocity change times the elapsed model seconds.
+  const change=((a.u-b.u)**2+(a.v-b.v)**2)*1e-6+(layer ? 0 : ((a.w-b.w)*scale)**2);
+  if (change*dt*dt<32*tolerance) return null;
+  const ax=a.u*dt*.001*grid.kx/kmLongitude(grid.lat+a.y/KM_LAT);
+  const bx=b.u*dt*.001*grid.kx/kmLongitude(grid.lat+b.y/KM_LAT);
+  const ay=a.v*dt*.001,by=b.v*dt*.001;
+  const az=layer ? dz : a.w*dt,bz=layer ? dz : b.w*dt;
+  const aa=ax*ax+ay*ay+(az*scale)**2,bb=bx*bx+by*by+(bz*scale)**2;
+  const ad=ax*dx+ay*dy+az*dz*scale*scale,bd=bx*dx+by*dy+bz*dz*scale*scale;
+  // Limit both handles to half the chord. Do not introduce loops at a
+  // reversal or a stagnation point.
+  if (ad<=0 || bd<=0) return null;
+  const error=Math.max(aa-ad*ad/length2,bb-bd*bd/length2)/16;
+  if (error<=tolerance) return null;
+  const sa=Math.min(1,1.5*Math.sqrt(length2/aa)),sb=Math.min(1,1.5*Math.sqrt(length2/bb));
+  const n=error>144*tolerance ? 10 : error>36*tolerance ? 7 : error>9*tolerance ? 5 : error>3*tolerance ? 4 : 3;
+  const arc=new Float32Array((n+1)*3);
+  arc[0]=a.x; arc[1]=a.y; arc[2]=a.z;
+  arc[n*3]=b.x; arc[n*3+1]=b.y; arc[n*3+2]=b.z;
+  for (let j=1;j<n;j++) {
+    const t=j/n, u=1-t, h=t*t*(3-2*t), left=sa*u*u*t, right=sb*u*t*t;
+    const x=a.x+dx*h+ax*left-bx*right, y=a.y+dy*h+ay*left-by*right;
+    const z=a.z+dz*h+az*left-bz*right;
+    const sample=windNode(grid,layer,x,y,z,a.time+t*dt,evolve);
+    if (!sample) return false;
+    arc[j*3]=x; arc[j*3+1]=y; arc[j*3+2]=sample.z;
+  }
+  return arc;
+}
+
 // One population in geographic space, shared by all terrain bands. Samples
 // behind a tip expire individually. The tip has no lifetime or wrap phase.
-export function windGeometry(grid, style, levels, view, previous=null) {
+export function windGeometry(grid, style, levels, view, previous=null, flightPose=null) {
   const compare=Array.isArray(style.scope);
   const evolve=!!(style.evolve && grid.duration && !compare);
   const immersed=!compare && view.mode==='eye';
@@ -1497,10 +1615,44 @@ export function windGeometry(grid, style, levels, view, previous=null) {
     }
   }
 
+  // A recenter transfers ownership of the previous display storage. No
+  // element of that storage is rendered until the new population fills it.
+  const lineSize=count*maxHistory*2*windStride,motionSize=count*windStride;
+  const reuse=previous?.lines.buffer,heads=previous?.motion.buffer;
+  let lines=reuse && reuse.byteLength>=4*lineSize ? new Float32Array(reuse) : new Float32Array(lineSize);
+  const motion=heads && heads.byteLength>=4*motionSize ? new Float32Array(heads) : new Float32Array(motionSize);
   previous=null;
-  const lines=new Float32Array(count*maxHistory*2*windStride);
-  const motion=new Float32Array(count*windStride);
-  let l=0,m=0,visible,previousPose;
+  let l=0,m=0,visible,previousPose,clipPose;
+  // Test a slightly wider frustum once per short stretch of flight, with
+  // extra room for lateral travel very near the camera. Always draw with
+  // the exact current view. Only rejection of invisible trails is cached.
+  function flightClip(pose,aspect) {
+    const last=clipPose, pad=.16*pose.radius;
+    if (last && last.aspect===aspect && pose.exaggeration===last.exaggeration && pose.lens===last.lens &&
+        Math.abs(pose.yaw-last.yaw)+Math.abs(pose.pitch-last.pitch)<.046 &&
+        Math.abs(pose.lon-last.lon)*grid.kx+Math.abs(pose.lat-last.lat)*KM_LAT+
+        Math.abs(pose.focusHeight-last.focusHeight)*pose.exaggeration/1000 < pad*.68) return;
+    clipPose={...pose,aspect};
+    visible=windVisibility(grid,clipPose,aspect,1.26,pad);
+  }
+  // A sample may survive a recenter or a change of vertical exaggeration.
+  // Invalidate its display arc without retaining any older particle nodes.
+  const frame={};
+  function arcFor(g,a,b) {
+    if (a.arcFrame!==frame || a.arcEnd!==b.time) {
+      a.arcFrame=frame;
+      a.arcEnd=b.time;
+      a.arc=windArc(grid,g.layer,a,b,evolve,scale,view);
+    }
+    return a.arc;
+  }
+  function positionOnArc(buffer,i,arc,t) {
+    const n=arc.length/3-1, k=Math.min(n-1,Math.floor(t*n)), f=t*n-k;
+    for (let j=0;j<3;j++) {
+      const at=k*3+j;
+      buffer[i+j]=arc[at]+(arc[at+3]-arc[at])*f;
+    }
+  }
   function put(buffer,i,a,age,g,opacity,b=a,f=0) {
     buffer[i]=a.x+(b.x-a.x)*f;
     buffer[i+1]=a.y+(b.y-a.y)*f;
@@ -1538,37 +1690,71 @@ export function windGeometry(grid, style, levels, view, previous=null) {
     const taper=g.radial ? g.radial*smoothWind((Math.sqrt(x*x+y*y)/g.radius-.38)/.87) : 0;
     const opacity=merge*smoothWind((elapsed-p.born)/.65)*
       (1-taper)*(1-smoothWind((distance/g.radius-1)*4))*(b ? 1 : 1-smoothWind(age));
+    if (p.back) extend(g,p,2);
+    const show=!visible || visible(a,b,history);
+    // Distant trails viewed end-on can bend sharply on the screen too.
+    // Test projected error across the visible field, including the horizon.
+    const front=(show || style.verticalFlow) && b && f>0 ? arcFor(g,b,a) : null;
     if (b) {
       put(motion,m,a,0,g,opacity,b,f);
+      if (front) positionOnArc(motion,m,front,1-f);
       motion[m+3]=Number.isFinite(motion[m+9]) ? 0 : 1;
       m+=windStride;
     }
-    if (p.back) extend(g,p,2);
-    if (visible && !visible(a,b,history)) return true;
+    if (!show) return true;
     const tip=b ? a.trail+(b.trail-a.trail)*f : a.trail;
     const fade=b ? 0 : age;
     // At regional scale many levels overlap. Keep the coloured tips
     // crisp while letting the terrain and the other levels show through.
     const lineOpacity=compare ? opacity : opacity*(1-.19*smoothWind(view.radius/400));
-    let last=a,head=true;
-    for (let j=history[0]===a ? 0 : -1;j<history.length;j++) {
+    let last=a;
+    for (let j=b && f>0 ? -1 : 0;j<history.length;j++) {
       const node=j<0 ? a : history[j];
-      if (head && node===a && f===0) continue;
-      if (head) put(lines,l,a,fade,g,lineOpacity,b ?? a,f);
-      else put(lines,l,last,fade+(tip-last.trail)/g.length,g,lineOpacity);
+      if (j>=0 && node===last) continue;
+      const from=j<0 ? b : last;
+      const arc=j<0 ? front : arcFor(g,from,node);
+      if (arc===false) break;
+      const pieces=arc ? arc.length/3-1 : 1;
+      const start=j<0 ? 1-f : 0;
+      const first=arc ? Math.min(pieces,Math.floor(start*pieces)+1) : 1;
+      const end=l+(pieces-first+1)*2*windStride;
+      if (end>lines.length) {
+        const larger=new Float32Array(Math.max(end,Math.ceil(lines.length*1.25)));
+        larger.set(lines);
+        lines=larger;
+      }
+      const head=j<0 ? fade : fade+(tip-from.trail)/g.length;
       const tail=fade+(tip-node.trail)/g.length;
+      if (j<0) put(lines,l,a,head,g,lineOpacity,b,f);
+      else put(lines,l,from,head,g,lineOpacity);
+      if (arc) {
+        if (j<0) positionOnArc(lines,l,arc,start);
+        for (let k=first;k<pieces;k++) {
+          const t=k/pieces, at=l+windStride;
+          const age=fade+(tip-from.trail+(from.trail-node.trail)*t)/g.length;
+          put(lines,at,from,age,g,lineOpacity,node,t);
+          lines[at]=arc[3*k]; lines[at+1]=arc[3*k+1]; lines[at+2]=arc[3*k+2];
+          l+=2*windStride;
+          lines.copyWithin(l,at,at+windStride);
+        }
+      }
       put(lines,l+windStride,node,tail,g,lineOpacity);
       l+=2*windStride;
       if (tail>=1) break;
-      last=node; head=false;
+      last=node;
     }
     return true;
   }
-  function step(delta,pose,aspect=view.aspect) {
+  function step(delta,pose,aspect=view.aspect,flight=false) {
     if (!delta && !visible) return;
-    // While turning or paused, leave clipping to the renderer. As soon
-    // as the pose settles, avoid colouring and uploading offscreen trails.
-    if (immersed) {
+    // Keep integrating every particle. During flight skip the CPU colour
+    // pass and GPU upload for trails outside a padded moving frustum. A
+    // margin covers turns between the camera and wind update cadences.
+    if (immersed && flight && delta && pose) {
+      flightClip(pose,aspect);
+      previousPose=null;
+    } else if (immersed) {
+      clipPose=null;
       const key=delta && pose ? [pose.lon,pose.lat,pose.yaw,pose.pitch,pose.focusHeight,
         pose.exaggeration,pose.distance,pose.lens,aspect].join('/') : null;
       if (!key || key!==previousPose) visible=null;
@@ -1591,7 +1777,8 @@ export function windGeometry(grid, style, levels, view, previous=null) {
       }
     }
   }
-  // Draw the complete field before the first animated frame.
+  if (immersed && flightPose && style.lineSpeed && !view.still)
+    flightClip(flightPose,view.aspect);
   for (const g of groups.values()) for (const p of g.particles) advance(g,p);
   return {grid,groups,evolve,compare,seeded,step,get clipped(){return !!visible},get time(){return time},get elapsed(){return elapsed},
     get lines(){return lines.subarray(0,l)}, get motion(){return motion.subarray(0,m)}};

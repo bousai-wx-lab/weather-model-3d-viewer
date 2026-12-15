@@ -1,6 +1,6 @@
 import { Protobuf, decodeGeometry, latitude, longitude, visibleTiles } from './basemap.js?v=volume-ground-2';
 import { clamp, earthRadius } from './volume-data.js?v=volume-horizon';
-import { fetchTile, visitTiles } from './volume-ground.js?v=flight-5';
+import { fetchTile, visitTiles } from './volume-ground.js?v=flight-smooth-1';
 
 const decoder=new TextDecoder();
 const cache=new Map();
@@ -68,7 +68,7 @@ function tileNames(data,tile) {
 
 // Match the globe, terrain height, field of view and camera used by WebGL.
 // The tangent test also hides labels anchored on the far side of the Earth.
-function projector(view,width,height,elevation) {
+function projector(view,width,height,elevation,heights) {
   const lat=view.lat*radians,sl=Math.sin(lat),cl=Math.cos(lat);
   const sy=Math.sin(view.yaw),cy=Math.cos(view.yaw),sp=Math.sin(view.pitch),cp=Math.cos(view.pitch);
   const distance=view.distance,focus=view.focusHeight*view.exaggeration/1000;
@@ -77,7 +77,13 @@ function projector(view,width,height,elevation) {
     const dlat=point[1]*radians-lat,dlon=(point[0]-view.lon)*radians,c=Math.cos(point[1]*radians);
     const drop=2*(Math.sin(dlat/2)**2+cl*c*Math.sin(dlon/2)**2);
     const normal=[c*Math.sin(dlon),Math.sin(dlat)+2*sl*c*Math.sin(dlon/2)**2,1-drop];
-    const terrain=elevation(point)||0,r=earthRadius+terrain*view.exaggeration/1000;
+    // Only anchors are fixed. The sightline samples below move with the eye.
+    let terrain=heights.get(point);
+    if (terrain===undefined) {
+      terrain=elevation(point)||0;
+      heights.set(point,terrain);
+    }
+    const r=earthRadius+terrain*view.exaggeration/1000;
     if (normal.reduce((sum,v,i)=>sum+v*eye[i],0)<r-.003) return null;
     const east=r*normal[0],north=r*normal[1],up=(terrain-view.focusHeight)*view.exaggeration/1000-r*drop;
     const right=cy*east+sy*north,ahead=-sy*east+cy*north;
@@ -102,17 +108,23 @@ function projector(view,width,height,elevation) {
 export function createPlaceLabels(host,toggle,geography,elevation,stationElevation) {
   let request,scene,currentView,names=[],base=[],stamp='',version=0;
   let stations=[];
-  const invalidate=()=>{version++;};
+  let placeHeights=new WeakMap(),stationHeights=new WeakMap();
+  function invalidate() {
+    placeHeights=new WeakMap();
+    stationHeights=new WeakMap();
+    version++;
+  }
   function clear() {
     request?.abort(); request=null; scene=null; currentView=null; names=[];host.replaceChildren();invalidate();
   }
   function updated() {
-    invalidate();
+    version++;
     if (currentView) draw(currentView);
   }
   function setStations(next) {
     stations=next;
-    invalidate();
+    stationHeights=new WeakMap();
+    version++;
   }
   async function load(target) {
     clear();scene=target;
@@ -143,7 +155,7 @@ export function createPlaceLabels(host,toggle,geography,elevation,stationElevati
           if (cache.size>=96) cache.delete(cache.keys().next().value);
           cache.set(tile.key,labels);
         }
-        if (!signal.aborted) {names.push(...labels); invalidate();}
+        if (!signal.aborted) {names.push(...labels); version++;}
       });
       if (!signal.aborted) updated();
     } catch { /* Bundled regional names remain available offline. */ }
@@ -155,7 +167,7 @@ export function createPlaceLabels(host,toggle,geography,elevation,stationElevati
     const key=[version,width,height,view.lat,view.lon,view.radius,view.yaw,view.pitch,view.exaggeration,view.focusHeight,view.lens,view.distance].join('/');
     if (key===stamp) return;
     stamp=key;
-    const project=projector(view,width,height,elevation);
+    const project=projector(view,width,height,elevation,placeHeights);
     const candidates=[];
     for (const label of toggle.checked ? [...base,...names] : []) {
       if (label.placeClass==='country' && view.radius<500) continue;
@@ -167,7 +179,7 @@ export function createPlaceLabels(host,toggle,geography,elevation,stationElevati
       candidates.push({...label,...p});
     }
     if (stations.length && view.radius<=160) {
-      const projectStation=projector(view,width,height,stationElevation);
+      const projectStation=projector(view,width,height,stationElevation,stationHeights);
       for (const {name,point} of stations) {
         const p=projectStation(point);
         if (p && p.depth<=.35*(view.lens*.5)*height) {

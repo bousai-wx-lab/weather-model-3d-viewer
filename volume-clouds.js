@@ -367,10 +367,10 @@ function jetCirrus(profile,parts,fraction) {
     inferredTau:2.08*fraction*support};
 }
 
-export function estimateClouds(fields, model, cover, coast, total=cover.cloud_total, totalGrid) {
+export function estimateClouds(fields, model, cover, coast, total=cover.cloud_total, totalGrid,
+    ocean=oceanGrid(coast,fields.surfaceGrid)) {
   const [west,south,dx,dy,nx,ny]=fields.surfaceGrid;
   const [,,ux,uy]=fields.upperGrid, cache=new Map();
-  const ocean=oceanGrid(coast,fields.surfaceGrid);
   totalGrid??=fields.surfaceGrid;
   const limitedHumidity=model==='msm' && total?.length===totalGrid[4]*totalGrid[5] &&
     fields.air.relative_humidity_300hPa &&

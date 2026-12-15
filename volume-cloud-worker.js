@@ -3,8 +3,34 @@ import { resolveCloudImage, traceRows } from './volume-ray.js?v=cloud-quality-v1
 
 // One immutable forecast per worker. A change of view can supersede a strip
 // without waiting for the other rows or transferring the atlases again.
+// The interactive viewer uses one short-lived worker per forecast. Inputs
+// are copied in small batches so the viewer retains the wind samples.
+import { cloudOverview, estimateClouds } from './volume-clouds.js?v=flight-smooth-1';
+import { cloudSpace } from './volume-cloud-space.js?v=cloud-profiles-v22';
+const air={};
+async function prepare({fields,model,cover,total,totalGrid,ocean}) {
+  fields.air=air;
+  const source=estimateClouds(fields,model,cover,null,total,totalGrid,ocean);
+  const overview=await cloudOverview(source,total,totalGrid,cover);
+  const transfer=new Set();
+  if (overview) {
+    overview.space=cloudSpace(overview);
+    for (const value of Object.values(overview)) if (ArrayBuffer.isView(value)) transfer.add(value.buffer);
+    transfer.add(overview.space.pixels.buffer);
+  }
+  self.postMessage({overview},[...transfer]);
+}
+
 let field, camera, sampler;
 self.onmessage=({data:job})=>{
+  if (job.air) {
+    Object.assign(air,job.air);
+    return;
+  }
+  if (job.prepare) {
+    prepare(job.prepare).catch(()=>self.postMessage({failed:true}));
+    return;
+  }
   if (job.field) {
     field=job.field;
     return;

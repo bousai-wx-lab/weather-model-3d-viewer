@@ -38,9 +38,9 @@ export function cloudScheduler(gl) {
 
   function measure({budget,pixels},ms) {
     if (!(ms>0) || !Number.isFinite(ms) || !(pixels>0)) return;
-    if (!budget || pixels<budget.pixels*.30) return;
+    if (!budget || (pixels<budget.pixels*.30 && ms<=12)) return;
     const factor=Math.max(.4,Math.min(1.6,12/ms));
-    budget.pixels=Math.max(131072,Math.min(1572864,Math.round(pixels*factor)));
+    budget.pixels=Math.max(65536,Math.min(1572864,Math.round(pixels*factor)));
   }
 
   function dispose(job) {
@@ -119,7 +119,7 @@ export function cloudScheduler(gl) {
       const dt=job.start-previous.start;
       job.stalls=dt>45 && dt<250 ? (previous.stalls||0)+1 : 0;
       if (job.stalls>=3) {
-        job.budget.pixels=Math.max(131072,Math.round(job.budget.pixels*.65));
+        job.budget.pixels=Math.max(65536,Math.round(job.budget.pixels*.65));
         job.stalls=0;
       }
     }

@@ -355,23 +355,41 @@ async function fillElevation(missing,signal,count,images) {
 }
 
 function elevationSampler(z,images) {
-  const count=2**z;
-  function pixel(x,y) {
-    if (x<0 || y<0 || x>=count*256 || y>=count*256) return NaN;
-    const data=images.get(Math.floor(y/256)*count+Math.floor(x/256));
+  const count=2**z, size=count*256;
+  function tile(x,y) {
+    if (x<0 || y<0 || x>=size || y>=size) return;
+    return images.get(Math.floor(y/256)*count+Math.floor(x/256));
+  }
+  function pixel(data,x,y) {
     if (!data) return NaN;
-    const i=((y%256)*256+x%256)*4;
+    const i=((y&255)*256+(x&255))*4;
     const n=data[i]*65536+data[i+1]*256+data[i+2];
     return !data[i+3] || n===8388608 ? NaN : (n>8388608?n-16777216:n)*.01;
   }
   function sample([lon,lat]) {
-    const x=xIndex(lon,count)*256-.5, y=yIndex(lat,count)*256-.5;
-    const i=Math.floor(x), j=Math.floor(y), fx=x-i, fy=y-j;
-    let sum=0,total=0;
-    for (const [dx,dy,w] of [[0,0,(1-fx)*(1-fy)],[1,0,fx*(1-fy)],[0,1,(1-fx)*fy],[1,1,fx*fy]]) {
-      const h=pixel(i+dx,j+dy);
-      if (Number.isFinite(h)) {sum+=w*h;total+=w;}
-    }
+    if (!images.size) return NaN;
+    const x=xIndex(lon,count)*256-.5;
+    if (!(x>-1 && x<size)) return NaN;
+    const y=yIndex(lat,count)*256-.5;
+    if (!(y>-1 && y<size)) return NaN;
+    const i=Math.floor(x), j=Math.floor(y);
+    // One tile lookup suffices except at the last row or column of a tile.
+    // At the world edge, -1 also maps to 255, so the next pixel is still tried.
+    const right=(i&255)===255, bottom=(j&255)===255;
+    const a=tile(i,j);
+    if (!a && !right && !bottom) return NaN;
+    const b=right ? tile(i+1,j) : a;
+    const c=bottom ? tile(i,j+1) : a;
+    const d=bottom ? (right ? tile(i+1,j+1) : c) : b;
+    const fx=x-i, fy=y-j;
+    let sum=0,total=0,h=pixel(a,i,j),w=(1-fx)*(1-fy);
+    if (Number.isFinite(h)) {sum+=w*h;total+=w;}
+    h=pixel(b,i+1,j); w=fx*(1-fy);
+    if (Number.isFinite(h)) {sum+=w*h;total+=w;}
+    h=pixel(c,i,j+1); w=(1-fx)*fy;
+    if (Number.isFinite(h)) {sum+=w*h;total+=w;}
+    h=pixel(d,i+1,j+1); w=fx*fy;
+    if (Number.isFinite(h)) {sum+=w*h;total+=w;}
     return total ? sum/total : NaN;
   }
   return Object.assign(sample,{zoom:z,images});

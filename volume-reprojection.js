@@ -230,7 +230,11 @@ vec4 integrate() {
     float norm=length(vec3(v.xy,u));
     float z=(dot(v,v)+2.*radius*v.z)/((radius+norm)*relief);
     if (z<-.5) break;
-    if (z>ceiling) continue;
+    if (z>ceiling) {
+      // Past closest approach, radius along this ray only increases.
+      if (b+t>=0.) break;
+      continue;
+    }
     float eq=meridian.y*u-meridian.x*v.y;
     // Use the difference of latitudes directly to preserve local precision.
     float horizontal=length(vec2(v.x,eq));
@@ -460,7 +464,7 @@ export function cloudProjection(gl,triangle) {
     if (frame) gl.deleteFramebuffer(frame);
     layers=[]; next=frame=reference=null;
   }
-  function prepare(view,field,scheduler,start,paint) {
+  function prepare(view,field,scheduler,start,paint,flight=false) {
     const lighting=Boolean(view.sun);
     if (reference?.field!==field || lighting!==reference.lighting) {
       clear();
@@ -481,23 +485,30 @@ export function cloudProjection(gl,triangle) {
     const {n,box,index,texture,slices}=next;
     gl.bindFramebuffer(gl.FRAMEBUFFER,frame);
     start(reference,box);
-    const begin=next.slice;
-    const end=Math.min(slices,begin+Math.max(1,Math.floor(scheduler.build.pixels/(n*n))));
-    scheduler.begin(scheduler.build,n*n*(end-begin));
-    for (;next.slice<end;next.slice++) {
+    // Limit the first dispatch even before a timing sample arrives. If a
+    // slice is slower than the budget, finish it in strips. Keep the viewport
+    // at full resolution so texture coordinates never move between strips.
+    const budget=Math.min(scheduler.build.pixels,flight ? 393216 : Infinity);
+    const row=next.row || 0, strip=row>0 || budget<n*n;
+    const rows=strip ? Math.min(n-row,Math.max(1,Math.floor(budget/n))) : n;
+    const count=strip ? 1 : Math.min(slices-next.slice,Math.floor(budget/(n*n)));
+    scheduler.begin(scheduler.build,n*rows*count);
+    if (strip) gl.enable(gl.SCISSOR_TEST);
+    if (!modern) gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,target,texture,0);
+    for (let i=0;i<count;i++) {
       const k=next.slice;
-      if (modern) {
-        gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,texture,0,k);
-        gl.viewport(0,0,n,n);
-      } else {
-        if (k===begin) gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,target,texture,0);
-        gl.viewport((k%8)*n,(k>>3)*n,n,n);
-      }
+      const x=modern ? 0 : (k%8)*n,y=modern ? 0 : (k>>3)*n;
+      if (modern) gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,texture,0,k);
+      gl.viewport(x,y,n,n);
+      if (strip) gl.scissor(x,y+row,n,rows);
       paint((k+.5)/slices,index===-1);
+      next.row=(row+rows)%n;
+      if (!next.row) next.slice++;
     }
+    if (strip) gl.disable(gl.SCISSOR_TEST);
     scheduler.end();
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
-    if (end===slices) {
+    if (next.slice===slices) {
       if (index===-1) kernel=next;
       else {
         if (layers[index]) gl.deleteTexture(layers[index].texture);
