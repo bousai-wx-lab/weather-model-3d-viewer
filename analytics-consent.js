@@ -37,6 +37,11 @@ function gtag() {
 function enableAnalytics() {
   window[DISABLE_TAG] = false;
   if (loaded) return;
+  // The Google tag can inspect the live address even with page_location set.
+  // This tool has no URL-based state, so drop query and fragment before it runs.
+  if (window.location.search || window.location.hash) {
+    window.history.replaceState(window.history.state, "", COOKIE_PATH);
+  }
   loaded = true;
 
   window.dataLayer = window.dataLayer || [];
