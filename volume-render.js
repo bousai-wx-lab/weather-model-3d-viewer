@@ -505,6 +505,12 @@ void main() {
       }
       base=mix(base,wider,blend);
     }
+    // Unit 2 holds the coast-based fallback during the terrain pass and
+    // the gradient table during the separate cloud pass (eight units total).
+    if (flightPhoto) {
+      vec3 simple=texture2D(gradients,uv).rgb;
+      base=mix(simple,base,smoothstep(.005,.025,max(base.r,max(base.g,base.b))));
+    }
     pigment*=base;
   }
   gl_FragColor = vec4(pigment, a);
@@ -686,6 +692,21 @@ function createRenderer(gl,notify) {
     gl.uniform4f(uniform,(.5-west/dx)/nx,(.5-south/dy)/ny,1/(nx*dx),1/(ny*dy));
   }
   const textures = new Map();
+  let smallMap;
+  function bindSimpleMap(band) {
+    const key='coast-'+band.index;
+    if (!textures.has(key)) {
+      if (!smallMap) {
+        smallMap=document.createElement('canvas');
+        smallMap.width=smallMap.height=256;
+      }
+      smallMap.getContext('2d').drawImage(band.fallback,0,0,256,256);
+      setBasemap(smallMap,key);
+    }
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D,textures.get(key));
+    gl.uniform1i(uniforms.gradients,2);
+  }
   const anisotropy=gl.getExtension('EXT_texture_filter_anisotropic');
   const maxAnisotropy=anisotropy && Math.min(8,gl.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT));
   function setBasemap(image, band=0) {
@@ -875,6 +896,7 @@ function createRenderer(gl,notify) {
       selectBand(bands[i],true);
       gl.polygonOffset(2+i*2,2+i*2);
       const g=bands[i].grid, outer=bands[i+1]?.grid;
+      if (flightPhoto) bindSimpleMap(bands[i]);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D,textures.get(outer ? i+1 : i));
       gl.uniform1i(uniforms.outerBasemap,1);
