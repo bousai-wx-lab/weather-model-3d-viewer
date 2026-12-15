@@ -7,11 +7,11 @@
   <meta name="description" content="気象庁のMSMの3時間予報を、風・降水・雲・湿数の立体地図で見るツール。">
   <meta name="theme-color" content="#101318">
   <title>Weather Model 3D Viewer | Bousai Wx Lab</title>
-  <link rel="stylesheet" href="style.css?v=flight-guide-1">
+  <link rel="stylesheet" href="style.css?v=flight-speed-1">
   <link rel="icon" href="bousai-wx-lab-icon.png" type="image/png">
   <meta name="referrer" content="no-referrer">
   <link rel="canonical" href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/">
-  <script type="module" src="forecast-3d.js?v=terrain-lines-1"></script>
+  <script type="module" src="forecast-3d.js?v=flight-speed-1"></script>
 </head>
 <body>
   <dialog open id="volume-dialog" aria-labelledby="volume-title">
@@ -44,7 +44,11 @@
         <canvas id="volume-canvas" tabindex="0" aria-label="気象の立体地図。ホイールで前後に進み、ドラッグで移動、Shift＋ドラッグで見回せます。"></canvas>
         <div id="volume-names" aria-label="地図上の地名"></div>
         <canvas id="volume-bird-model" width="600" height="450" aria-hidden="true" hidden></canvas>
-        <div class="volume-site"><strong id="volume-location"></strong></div>
+        <div class="volume-site">
+          <strong id="volume-location"></strong>
+          <strong id="volume-flight-altitude" hidden></strong>
+          <strong id="volume-flight-speed" hidden></strong>
+        </div>
         <div id="volume-message" role="status" hidden></div>
         <div id="volume-scale"></div>
         <div class="flight-guide" aria-hidden="true">

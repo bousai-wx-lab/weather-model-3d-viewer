@@ -694,6 +694,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     get('eye-altitude').textContent='海抜 '+format(altitude)+' m';
     get('height-setting').hidden=view.mode==='eye' && eyeHeight()<=Number(get('height').max);
   }
+  const flightAltitude=get('flight-altitude'), flightSpeed=get('flight-speed');
   function readout() {
     readCameraHeight();
     const agl=eyeHeight();
@@ -703,8 +704,19 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       city.prefecture+city.municipality : view.lat.toFixed(2)+'°N '+view.lon.toFixed(2)+'°E';
     const ground=surfaceHeight(point), z=ground+agl;
     const altitude=Number.isFinite(z) ? format(z)+'m' : '—';
-    get('location').textContent=bird?.state==='landed' ? name+'　着地　標高'+format(ground)+'m' :
-      name+'　地表から'+format(agl)+'m上空　海抜'+altitude;
+    const heights=bird?.state==='landed' ? '着地　標高'+format(ground)+'m' :
+      '地表から'+format(agl)+'m上空　海抜'+altitude;
+    get('location').textContent=bird ? name : name+'　'+heights;
+    if (bird) {
+      flightAltitude.textContent=heights;
+      // flyStep advances in horizontal km/s, after acceleration and landing flare.
+      // Pausing or reaching the map edge stops travel without clearing that momentum.
+      const kmh=bird.state==='flying' && !bird.edge ? Math.round(bird.speed*3600) : 0;
+      if (bird.displayedKmh!==kmh) {
+        flightSpeed.textContent='対地速度 '+format(kmh)+' km/h';
+        bird.displayedKmh=kmh;
+      }
+    }
     if (grid) {
       const x=(view.lon-grid.lon)*grid.kx, y=(view.lat-grid.lat)*KM_LAT;
       const cross=view.radius*.011, probe=[];
@@ -1134,7 +1146,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     birdButton.setAttribute('aria-pressed',String(active));
     birdButton.textContent=active ? '飛行を終了' : '飛行モード';
     birdModel.hidden=birdStatus.hidden=get('bird-help').hidden=!active;
-    birdSpeed.hidden=!active;
+    birdSpeed.hidden=flightAltitude.hidden=flightSpeed.hidden=!active;
     canvas.setAttribute('aria-label',active ? '飛行モード。上で上昇、下で下降、左右で旋回。着地後はダブルクリックかダブルタップで離陸。Escで終了。' : mapLabel);
     if (active) {
       const high=view.mode==='eye' ? 20000 : 1500;

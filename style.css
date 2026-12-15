@@ -1177,6 +1177,18 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
   position: absolute; left: 50%; top: 61%; pointer-events: none; transform: translate(-50%,-50%);
   width: min(310px,56%,42dvh); height: auto; max-height: 54%; object-fit: contain;
 }
+#volume-dialog[data-bird] .volume-site {
+  display: flex; flex-wrap: wrap; gap: 2px 1em; align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+#volume-flight-speed { color: var(--accent); white-space: nowrap; }
+@media (max-width: 720px) {
+  #volume-flight-altitude { order: 1; flex-basis: 100%; }
+}
+@media (min-width: 651px) and (max-width: 1199px) {
+  #volume-dialog[data-bird] .volume-credit { inset: auto auto 0 5px; font-size: 9px; }
+  #volume-dialog[data-bird] #volume-scale { bottom: 22px; }
+}
 .flight-guide { display: none; }
 @media (pointer: fine) {
   #volume-dialog[data-bird] .flight-guide {
