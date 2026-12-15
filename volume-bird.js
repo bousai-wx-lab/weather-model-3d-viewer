@@ -2,18 +2,35 @@
 const primaries = [[48,-24],[54,-23],[62,-22],[70,-20],[78,-16],
   [84,-9],[88,0],[88,9],[84,17],[75,22]];
 
-export function drawBird(canvas, { phase, bank, climb, grounded, lift, shadow, turn, gust = 0 }) {
+export function drawBird(canvas, { phase, bank, climb, grounded, lift, shadow, turn, gust = 0,
+  approach=0, landing=-1, launch=-1 }) {
   const ctx = canvas.getContext("2d");
   const { sin, cos, PI, hypot, abs } = Math;
-  const g = grounded, air = 1 - g, wind = air * gust;
+  const smooth = (start,end,t) => {
+    const u=Math.min(1,Math.max(0,(t-start)/(end-start)));
+    return u*u*(3-2*u);
+  };
+  const pulse=(t,a,b,c)=>smooth(a,b,t)*(1-smooth(b,c,t));
+  // Fan the tail, check forward motion with the primaries, then absorb the
+  // impact through the legs. The wing tips close after the feet have settled.
+  const brake=landing>=0 ? 1-smooth(.08,.64,landing) : approach;
+  const brace=landing>=0 ? pulse(landing,0,.13,.46) : pulse(launch,0,.18,.33);
+  const push=pulse(launch,.19,.34,.61);
+  const open=launch>=0 ? smooth(.065,.42,launch) : landing>=0 ? 1-smooth(.25,.86,landing) : 1-grounded;
+  const g=grounded, air=1-g, wind=open*gust;
+  const feet=launch>=0 ? 1-smooth(.35,.67,launch) : landing>=0 ? 1 : Math.max(g,smooth(.12,.93,brake));
+  const stroke=launch>=0 ? smooth(.4,.62,launch) : 1-brake;
+  const beat=lift*stroke;
   const dive = Math.max(0,-climb)*air, rise = Math.max(0,climb)*air;
-  const pitch = 0.53*rise - 1.1*dive - .18*sin(PI*dive) + 0.35*g;
+  const pitch = 0.53*rise - .82*dive + .35*g + .36*brake - .16*brace + .14*push;
   const roll = air*bank;
-  const yaw = turn*air*(.47 + .2*dive) + g*1.33;
-  const tilt = .59 - .15*dive - .39*g;
-  const flap = lift*sin(phase);
-  const zoom = 1 + 0.83*g*g - air*(.17*abs(bank)+.045*lift);
-  const center = 75 + g*4 + air*(flap*(2.4+4*abs(bank)) - 2*cos(phase)*lift);
+  const yaw = turn*air*(.47 - .08*dive) + g*1.33 + .54*brake*air;
+  // Follow the descending spine from above. A fixed chase angle would let
+  // the tail pass the head in screen space as the bird pitches down.
+  const tilt = .59 + .76*dive - .39*g - .44*brake*air;
+  const flap = beat*sin(phase)+brake*(.52-.49*brace)+.7*push-.55*pulse(launch,.34,.47,.63);
+  const zoom = 1 + .83*(1-open)**2 - air*(.17*abs(bank)+.045*beat);
+  const center = 75+g*4+dive*4+5*brace-6*push+brake*6+air*(flap*(2.4+4*abs(bank))-2*cos(phase)*beat);
   const cp = cos(pitch), sp = sin(pitch), cr = cos(roll), sr = sin(roll);
   const cy = cos(yaw), sy = sin(yaw), ct = cos(tilt), st = sin(tilt);
 
@@ -91,8 +108,8 @@ export function drawBird(canvas, { phase, bank, climb, grounded, lift, shadow, t
 
   if (shadow > 0) {
     ctx.save();
-    ctx.translate(100, 110);
-    ctx.scale(1, 0.23);
+    ctx.translate(100, 110+4*push-8*brake);
+    ctx.scale(1+.48*open, 0.23);
     const shade = ctx.createRadialGradient(0, 0, 0, 0, 0, 36);
     shade.addColorStop(0, "rgba(15,25,34," + shadow * 0.76 + ")");
     shade.addColorStop(1, "rgba(15,25,34,0)");
@@ -101,8 +118,15 @@ export function drawBird(canvas, { phase, bank, climb, grounded, lift, shadow, t
     ctx.restore();
   }
 
-  if (g > 0.1) for (const side of [-1, 1]) {
-    const leg = (x,y,z) => project(side*(4.9+x), g*((y + 0.62*side)*cp + z*sp) + air*(z-4), g*(z*cp - y*sp));
+  if (feet>0) for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.globalAlpha=Math.min(1,feet*3);
+    const leg = (x,y,z) => {
+      const extension=Math.max(0,-z/16.5);
+      const forward=y+.62*side+brake*(6*extension+3)-push*4*extension;
+      const vertical=z+(4.6*brace-2.2*push-4*brake)*extension;
+      return project(side*(4.9+x),feet*(forward*cp+vertical*sp)+(1-feet)*(z-4),feet*(vertical*cp-forward*sp));
+    };
     const ankle = leg(0, 0, -16.5);
     begin(leg(0, -1, -5));
     ctx.lineTo(...leg(0, -0.9, -11));
@@ -127,24 +151,26 @@ export function drawBird(canvas, { phase, bank, climb, grounded, lift, shadow, t
     ctx.lineTo(...leg(1, 0, -12.7));
     curve(leg(4, 3, -10), leg(4, 4, -7), leg(-3, 3, -3));
     finish(gradient(leg(0,0,-4),ankle,"#241b17","#543523","#241518"));
+    ctx.restore();
   }
 
   function wing(side) {
-    const recovery = lift*Math.max(0,cos(phase));
+    const recovery = beat*Math.max(0,cos(phase));
     const arm = .1 + .66*flap + .14*recovery - .12*dive;
-    const wrist = -.16 + .91*lift*sin(phase-.63) - .13*recovery;
+    const wrist = -.16 + .91*beat*sin(phase-.63) - .13*recovery + .39*brake +
+      .56*pulse(launch,.16,.37,.52)-.49*pulse(launch,.37,.52,.66);
     const ca = cos(arm), sa = sin(arm), cw = cos(wrist), sw = sin(wrist);
     const surge = wind * (sin(phase*1.6+side) + 0.52*sin(phase*3.23-side*2));
     function point(span, chord, height = 0) {
       const inner = Math.min(span, 42), outer = span - inner;
-      const sweep = .22*dive + .19*recovery;
+      const sweep = .22*dive + .19*recovery - .08*brake;
       const reach = inner*ca + outer*cw*(1-.48*sweep);
       const rise = inner*sa + outer*sw + outer*outer*(0.0029 + 0.0014*surge);
       const fold = 6 + 4*sin(span*PI/57);
       const far = side < 0 ? g : 0;
-      return project(side * (air*reach + g*fold),
-        air*(chord + outer*.17*flap - (outer+inner*.17)*sweep) + g*(10 - span*(0.4-0.075*far) + chord*0.065),
-        air*(height + rise + 0.096*chord) + g*(0.25*chord + height*0.65 + 1.7 - 5.2*far));
+      return project(side * (open*reach + (1-open)*fold),
+        open*(chord + outer*.17*flap - (outer+inner*.17)*sweep) + (1-open)*(10 - span*(0.4-0.075*far) + chord*0.065),
+        open*(height + rise + 0.096*chord) + (1-open)*(0.25*chord + height*0.65 + 1.7 - 5.2*far));
     }
     const down = side*roll + .5*flap > .18;
     const flight = gradient(point(30,4,3),point(30,-22),"#211619","#4e3932","#29232a","#191a24");
@@ -213,11 +239,11 @@ export function drawBird(canvas, { phase, bank, climb, grounded, lift, shadow, t
   }
   wing(-1);
   if (g < .3) wing(1);
-  const tail = (x, y, z=0) => project(x, y, -1 + g*4.5 + rise*1.6 + dive*4 + z);
+  const tail = (x, y, z=0) => project(x, y, -1 + g*4.5 + rise*1.6 + dive*4 - brake*3 + z);
   const ivory = gradient(tail(0,-10), tail(0,-34), "#3d3230","#aab2bd","#fffdf5","#dde7ed");
   for (let i=5; i>=0; i--) for (const side of [-1,1]) {
     const x = side*(i+.5);
-    const spread = 2.45 + .5*abs(turn)*air - 1.35*g + .32*rise - .85*dive;
+    const spread = 2.45 + .5*abs(turn)*air - 1.35*g + .32*rise - .85*dive + 1.1*brake+.44*push;
     const curl = wind*0.85*sin(phase*3.4 + x*.65);
     feather(tail(x*.66,-9), tail(x*spread + turn*air*3,-35 + i*i*.21,curl - g*x*.37),
       2.75, side*.53, ivory);
@@ -257,16 +283,16 @@ export function drawBird(canvas, { phase, bank, climb, grounded, lift, shadow, t
     }
   }
   const look=air*turn;
-  const neckY=19.6+2*rise-7.1*g;
-  const neckZ=5+4*rise-13.2*dive+9.4*g;
+  const neckY=19.6+2*rise+2.4*dive-7.1*g;
+  const neckZ=5+4*rise-6.3*dive+9.4*g-3.8*brace-2*brake;
   const [hx,hy]=project(look*4.5,neckY,neckZ);
   // A rear view shows the nape, not a fixed profile. Short feathers wrap
   // around the crown and the collar follows the moving neck.
   const hood=["#fffef1","#faf9f1","#f3f3ed","#e5e5e3","#abb9c2"];
   plumage(0,13.7-3*g,neckZ*.71,6.95,8.3,6.5,hood);
-  // On a steep dive the hooked tip peeks out beneath the brow.
+  // Tuck the bill toward the ground while keeping the nape in view.
   const billStart=project(look*4.5,neckY+3,neckZ-2);
-  const billTip=project(look*7.5,neckY+11,neckZ-4.5);
+  const billTip=project(look*7.5,neckY+11,neckZ-4.5-3*dive);
   if (dive>.26 || abs(look)>.35) {
     ctx.save();
     ctx.globalAlpha=Math.min(1,Math.max((dive-.26)*2.5,(abs(look)-.35)*1.4));
@@ -278,7 +304,7 @@ export function drawBird(canvas, { phase, bank, climb, grounded, lift, shadow, t
   for (let i=-7;i<=7;i++) {
     const x=i*.83;
     const crown=project(x*.83+look*4.5,neckY+1.9,neckZ+5.2-.086*x*x);
-    const point=project(x*1.22,6.7+.082*x*x+1.1*sin(4*i),8.9-.07*x*x+4*g-10*dive);
+    const point=project(x*1.22,6.7+.082*x*x+1.1*sin(4*i),8.9-.07*x*x+4*g-5.3*dive);
     const w=.76+.26*sin(i*1.3);
     begin([crown[0]-w,crown[1]]);
     ctx.quadraticCurveTo((crown[0]+point[0])*.5-w*2,(crown[1]+point[1])*.5,...point);

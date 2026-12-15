@@ -1188,3 +1188,55 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
 @media (max-width: 720px), (max-height: 540px) {
   #volume-dialog[data-bird] #volume-scale { font-size: 10px; padding: 2px 5px; }
 }
+
+/* Give the thumb its own space instead of covering the flight path. */
+.flight-panel, #volume-flight-back, .flight-phone-help { display: none; }
+@media (pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 520px) and (orientation: landscape) {
+  .flight-phone-help { display: block; }
+  #volume-dialog[data-bird] .volume-body {
+    grid-template: minmax(0,1fr) clamp(146px,23dvh,190px) / minmax(0,1fr);
+  }
+  #volume-dialog[data-bird]:not([data-flight-settings]) .volume-controls { display: none; }
+  #volume-dialog[data-bird]:not([data-flight-settings]) .flight-panel {
+    display: flex; align-items: center; justify-content: space-evenly; gap: 12px;
+    background: #121e28; padding: 7px 12px; border-top: 1px solid #3a5262;
+  }
+  #volume-dialog[data-bird] #volume-flight-back {
+    display: block; position: sticky; top: 0; z-index: 2; margin-bottom: 6px; width: 100%;
+    min-height: 38px; color: var(--accent); background: #182f37; border-color: #437075;
+  }
+  .flight-info { display: grid; gap: 7px; min-width: 120px; font-size: 13px; }
+  .flight-level { color: #a9bfcf; font-size: 11px; text-align: center; }
+  #volume-flight-height { color: #f5fcff; font-variant-numeric: tabular-nums; font-size: 14px; }
+  .flight-info button { min-height: 42px; padding: 0 10px; touch-action: manipulation; }
+  #volume-flight-action { color: #bafffa; font-weight: 650; background: #1b3a42; border-color: #4d8388; }
+  #volume-flight-pad {
+    position: relative; flex: none; height: 100%; aspect-ratio: 1; max-width: 48vw;
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    background: radial-gradient(circle, #24414c 0 22%, #325361 23%, #152b36 24% 49%, #365566 50%, #142530 51%);
+    border-radius: 50%; border: 1px solid #507180; color: #b7d9e2; font-size: 11px; font-weight: 650;
+  }
+  #volume-flight-pad > * { position: absolute; pointer-events: none; }
+  #volume-flight-pad span:nth-child(1) { top: 4%; left: 50%; translate: -50% 0; }
+  #volume-flight-pad span:nth-child(2) { bottom: 4%; left: 50%; translate: -50% 0; }
+  #volume-flight-pad span:nth-child(3) { top: 50%; left: 6%; translate: 0 -50%; }
+  #volume-flight-pad span:nth-child(4) { top: 50%; right: 6%; translate: 0 -50%; }
+  #volume-stick {
+    left: 50%; top: 50%; translate: -50% -50%; width: 25%; aspect-ratio: 1;
+    background: radial-gradient(circle at 35% 25%, #c7fffa, #65c9c5 70%); border: 1px solid #c3fff7;
+    border-radius: 50%; box-shadow: 0 3px 9px #031119b3;
+  }
+  #volume-dialog[data-bird="landed"] #volume-flight-pad { opacity: .5; }
+  @media (orientation: landscape) {
+    #volume-dialog[data-bird] .volume-body { grid-template: minmax(0,1fr) / minmax(0,1fr) 204px; }
+    #volume-dialog[data-bird] .volume-credit { inset: auto auto 0 5px; font-size: 9px; }
+    #volume-dialog[data-bird] #volume-scale { bottom: 19px; }
+    #volume-dialog[data-bird]:not([data-flight-settings]) .flight-panel {
+      flex-direction: column-reverse; gap: 6px; padding: 6px; border: 0; border-left: 1px solid #3a5262;
+    }
+    .flight-info { width: 100%; grid-template-columns: 1fr 1fr; gap: 4px; }
+    .flight-level { grid-column: 1 / -1; }
+    .flight-info button { padding: 0 3px; font-size: 12px; }
+    #volume-flight-pad { height: min(178px, 100% - 78px); }
+  }
+}

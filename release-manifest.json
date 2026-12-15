@@ -1,7 +1,7 @@
 {
   "tool_slug": "weather-model-3d-viewer",
   "generator": "Weather Model 3D Viewer release inventory",
-  "generated_at": "2026-12-15T07:59:55.323282+00:00",
+  "generated_at": "2026-12-15T08:26:02.103114+00:00",
   "files": [
     {
       "path": ".github/workflows/privacy-gate.yml",
@@ -65,8 +65,8 @@
     },
     {
       "path": "forecast-3d.js",
-      "bytes": 3502,
-      "sha256": "b91457d23e3c7152057769b80a95d3527df0da0947f21b4a0369d874d3b86bb8",
+      "bytes": 3503,
+      "sha256": "d5a29257422a99103623fa159625cb7bf68dcb0c10c4cf0afd121f40db183a4c",
       "mime_type": "text/javascript"
     },
     {
@@ -89,8 +89,8 @@
     },
     {
       "path": "index.html",
-      "bytes": 20231,
-      "sha256": "54a7b59d3c09b3731a7bf014baf41cfda56f44ef9666daebff1857759b3ccd27",
+      "bytes": 21508,
+      "sha256": "9294941c4d30bda5cd79715ceed3b7378ec182893924d04b303e027c5403eebe",
       "mime_type": "text/html"
     },
     {
@@ -179,8 +179,8 @@
     },
     {
       "path": "style.css",
-      "bytes": 73210,
-      "sha256": "c7d8a063f51f4af2c5da31ae22a7e6b27c76f2a677876eafd084de567e8ee122",
+      "bytes": 76517,
+      "sha256": "1597bc8c1bba3989abeddaa16c71302d562ee3fbf0304ceccbebe5a47eb0a36c",
       "mime_type": "text/css"
     },
     {
@@ -197,14 +197,14 @@
     },
     {
       "path": "volume-airplane.js",
-      "bytes": 6921,
-      "sha256": "956b5cc19fdbe6ad822db65c21a364ceee45c460e09afde8bb98069723659fac",
+      "bytes": 9725,
+      "sha256": "eecb6af5e2692abc0483df4c1520c8c543c4afe47fa8e71105fea2722e8e792f",
       "mime_type": "text/javascript"
     },
     {
       "path": "volume-bird.js",
-      "bytes": 15227,
-      "sha256": "5b6c16ffd831cd4c89571df82b9133d28b846beb28b86eb0c81aaf538409dd51",
+      "bytes": 16852,
+      "sha256": "6570d8f987536dc659ab30df550f98653ef5b3711509a1df3e884307a310418b",
       "mime_type": "text/javascript"
     },
     {
@@ -299,8 +299,8 @@
     },
     {
       "path": "volume-render.js",
-      "bytes": 77650,
-      "sha256": "b03c87b1cfc239f9f3676ed88260c70fc3cc20d1bf0ade2e2da2d32b687bd177",
+      "bytes": 78776,
+      "sha256": "e637b4c681e546eaff146d4fc8b871f736e008836ff2429f50712435a74a008b",
       "mime_type": "text/javascript"
     },
     {
@@ -311,14 +311,14 @@
     },
     {
       "path": "volume-sky-hero.js",
-      "bytes": 9422,
-      "sha256": "1dfaa13bd0e08e9539d7f5d5bb98e1bbdeb9e54469f30c44352ee4dbfb502947",
+      "bytes": 14847,
+      "sha256": "2263e4dccff777ab743514c718c3ae5d80c4b399b6db114591eca7915e8bad53",
       "mime_type": "text/javascript"
     },
     {
       "path": "volume-viewer.js",
-      "bytes": 67549,
-      "sha256": "9370e64f15d184707f22c3870bd581af95afadbfc592b215abe365bc89cf23f3",
+      "bytes": 73632,
+      "sha256": "439349b57ccf8c5f8260144d4d66877e6763d60b3ebd269f7eeb1f7f85bfae10",
       "mime_type": "text/javascript"
     },
     {

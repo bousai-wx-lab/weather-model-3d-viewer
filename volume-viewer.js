@@ -1,6 +1,6 @@
-import { drawAirplane } from './volume-airplane.js?v=eagle-3';
-import { drawSkyHero } from './volume-sky-hero.js?v=eagle-3';
-import { drawBird } from './volume-bird.js?v=eagle-3';
+import { drawAirplane } from './volume-airplane.js?v=flight-4';
+import { drawSkyHero } from './volume-sky-hero.js?v=flight-4';
+import { drawBird } from './volume-bird.js?v=flight-4';
 import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=cloud-profiles-v22';
 import { canvasGraphics } from './volume-canvas.js?v=near-wind-v33';
 import { createPlaceLabels } from './volume-labels.js?v=volume-map-layers';
@@ -9,7 +9,7 @@ import { createVolumeCoast } from './volume-coast.js?v=3d-japan-coast';
 import { buildingMesh,loadBuildings } from './volume-buildings.js?v=volume-places';
 import { elementScale, gridSample } from './layers.js?v=gsm-native-times';
 import { atHeight, cameraPosition, clamp, columnAt, groundIntersection, KM_LAT, kmLongitude, sunDirection, volumeGrid } from './volume-data.js?v=wind-trails-v26';
-import { amedasGeometry, baseImage, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=eagle-2';
+import { amedasGeometry, baseImage, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=flight-4';
 import { createWindColors, horizontalThreshold, tipDefaults, windStride } from './volume-wind-colors.js?v=wind-vertical-v29';
 
 const phases = elementScale('precipitation_phase');
@@ -26,11 +26,31 @@ const deg = 180 / Math.PI;
 const format = n => Math.round(n).toLocaleString('ja-JP');
 const windLayerName = layer => layer === '10m' ? '地上10 m' : layer+' hPa';
 
+// The ground canvases are linear in longitude and latitude. Carry their
+// overlap into the next frame before the tile loader paints original pixels.
+// Never carry a screen capture, weather overlay or an old pressure field.
+function carryFlightMap(ctx,map,previous) {
+  const patches=[];
+  for (const source of previous) {
+    const {image,map:old}=source;
+    const [x,y]=map.pixel(old.coordinates([0,0]));
+    const [right,bottom]=map.pixel(old.coordinates([image.width,image.height]));
+    if (right<=0 || bottom<=0 || x>=map.width || y>=map.height) continue;
+    if (right-x<map.width/5) continue;
+    patches.push([image,x,y,right-x,bottom-y]);
+    if (x<=0 && y<=0 && right>=map.width && bottom>=map.height) break;
+  }
+  // The wider map covers the leading edge. Draw finer detail over it.
+  for (let i=patches.length-1;i>=0;i--) ctx.drawImage(...patches[i]);
+}
+
 export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt, geographicNames, loadStations) {
   const get = id => dialog.querySelector('#volume-' + id);
   const pressureInterval=get('pressure-interval'), pressureColor=get('pressure-color');
   let pressureStep=Number(pressureInterval.defaultValue), pressureLineColor;
   const canvas = get('canvas'), time = get('time'), editor = get('edit');
+  const phone=matchMedia('(pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 520px) and (orientation: landscape)');
+  let lastReadout=0;
   const borders=createGroundLineOverlay(get('prefectures-canvas'),renderedHeight);
   const coastline=createGroundLineOverlay(get('coast-canvas'));
   const coastData=createVolumeCoast(()=>{
@@ -240,15 +260,17 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     get('ground-info').textContent=status.join(' · ');
     get('building-credit').hidden=!get('labels').checked && (!get('buildings').checked || view.radius>sceneBuildingLimit);
   }
-  function changeMap() {
+  function changeMap(previous=[]) {
     if (!scene) return;
     const style=get('map').value;
+    scene.mapStyle=style;
     for (const band of scene.bands) {
       band.imagery?.abort();
       const request=new AbortController();
       band.imagery=request; band.imageryMissing=false;
       const ctx=band.image.getContext('2d');
       ctx.drawImage(band.fallback,0,0);
+      if (previous.length && band.index<3 && band.weather) carryFlightMap(ctx,band.map,previous);
       // paint() draws cached original pixels before it awaits missing tiles.
       imagery.paint(band.map,style,ctx,request.signal,()=>queueGround(band)).then(received=>{
         if (request.signal.aborted) return;
@@ -279,7 +301,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     } catch { if (scene===target && !request.signal.aborted) target.buildingStatus='建物データを取得できません'; }
     mapStatus();
   }
-  get('map').onchange=changeMap;
+  get('map').onchange=()=>changeMap();
   const redrawGround=()=>{scene?.bands.forEach(paintGround);refresh();};
   get('pressure').onchange=()=>{
     get('pressure-settings').hidden=!get('pressure').checked;
@@ -343,11 +365,16 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const movingWeather=grid && isAnimated();
     if (redraw || (movingWeather && now-last >= 1000/30-.5)) {
       redraw=false;
-      if (cameraReadoutPending) {
+      const flyingPhone=phone.matches && bird?.state==='flying';
+      if (cameraReadoutPending && (!flyingPhone || now-lastReadout>=100)) {
+        lastReadout=now;
         cameraReadoutPending=false;
         updateCameraReadout();
       }
-      const delta=movingWeather && last ? (now-last)/1000 : 0;
+      // Keep steering and camera movement on every frame. The moving wind
+      // geometry only needs the same update rate used by a stationary view.
+      const weatherFrame=!flyingPhone || now-last>=1000/30-.5;
+      const delta=movingWeather && last && weatherFrame ? (now-last)/1000 : 0;
       elapsed+=delta;
       // Don't teleport tracers after a long frame or an inactive tab.
       const step=Math.min(delta,.08)*layers.wind.lineSpeed;
@@ -355,7 +382,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
         flow.step(step,view,canvas.clientWidth/Math.max(1,canvas.clientHeight));
         paintWind();
       }
-      last=movingWeather ? now : 0;
+      if (weatherFrame || !movingWeather) last=movingWeather ? now : 0;
       render();
     }
     if (!animation && (movingBird || movingWeather || redraw)) animation=requestAnimationFrame(animate);
@@ -680,6 +707,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const {point,altitude}=cameraPosition(view);
     const height=altitude-surfaceHeight(point);
     get('agl').textContent=Number.isFinite(height) ? format(height)+' m' : '—';
+    if (bird) get('flight-height').textContent=get('agl').textContent;
     get('eye-altitude').textContent='海抜 '+format(altitude)+' m';
     get('height-setting').hidden=view.mode==='eye' && eyeHeight()<=Number(get('height').max);
   }
@@ -718,6 +746,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     // Reuse the last measured terrain at the same location while new DEM
     // tiles arrive. Only one previous sampler per band is retained.
     const previousDem=scene?.bands.map(band=>band.dem ?? band.previousDem) ?? [];
+    // Only keep the immediately preceding ground images during this rebuild.
+    // The fourth ring supplies the leading edge of the third at cruise speed.
+    const previousMaps=bird && scene && scene.mapStyle===get('map').value && scene.mapStyle!=='simple'
+      ? scene.bands.slice(0,4).filter(b=>b.weather).map(({map,image})=>({map,image})) : [];
     stopGround();
     graphics.clear();
     const nearRadius=detailRadius();
@@ -734,9 +766,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       target.bands.push(band);
       const elevation=world ? ()=>0 : point=>surfaceHeight(point)||0;
       function uploadTerrain(subdivisions) {
-        const {vertices,heightAt}=terrainMesh(g,elevation,subdivisions);
+        const indexed=Boolean(bird) && phone.matches && !graphics.software;
+        const {vertices,indices,heightAt}=terrainMesh(g,elevation,subdivisions,indexed);
         band.terrainHeight=heightAt;
-        graphics.upload('terrain',vertices,'TRIANGLES',index);
+        graphics.upload('terrain',vertices,'TRIANGLES',index,indices);
         if (get('amedas').checked && stations) uploadAmedas(band);
       }
       uploadTerrain(graphics.software ? (world ? 80 : 32) : (world ? 128 : 64));
@@ -767,7 +800,9 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     }
     addBand({lon:0,lat:0,kx:KM_LAT,nx:65,ny:33,step:360*KM_LAT/64},512,false,null,true);
     graphics.upload('sun',[0,0,0,1,.9,.64,0,0,0,0,0],'POINTS');
-    focusHeight();changeMap();buildings();places.load(target);
+    focusHeight();changeMap(previousMaps);
+    previousMaps.length=0;
+    buildings();places.load(target);
     for (const id of Object.keys(layers)) buildLayer(id);
     readout(); legend(); refresh();
   }
@@ -1057,7 +1092,19 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   }
   const birdButton=get('bird'), birdModel=get('bird-model'), birdStatus=get('bird-status');
   const birdSpeed=get('bird-speed'), avatar=get('avatar');
+  const flightPad=get('flight-pad'),stick=get('stick'),flightAction=get('flight-action');
+  const speedNames=['低速','標準','高速'];
+  function showFlightSpeed() {
+    const label=speedNames[bird.gear-1];
+    birdSpeed.textContent=label;
+    flightAction.textContent=bird.state==='landed' ? '離陸' : '速度　'+label;
+  }
   const models={eagle:drawBird,airplane:drawAirplane,hero:drawSkyHero};
+  const timing={eagle:{land:1.25,launch:1.25},airplane:{land:1.35,launch:1.5},hero:{land:1.05,launch:1.15}};
+  function ease(start,end,value) {
+    const t=clamp((value-start)/(end-start),0,1);
+    return t*t*(3-2*t);
+  }
   avatar.onchange=()=>{
     if (!bird) return;
     bird.last=0;
@@ -1067,6 +1114,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   let bird=null;
   function birdState(state) {
     bird.state=dialog.dataset.bird=state;
+    if (state!=='flying') centerPad();
+    showFlightSpeed();
     birdStatus.textContent={
       ready:bird.touch ? '地図にタッチして飛行開始' : '地図にマウスを移動して飛行開始',
       flying:'',
@@ -1079,6 +1128,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   }
   function toggleBird(active) {
     stopWheel();
+    centerPad();
+    delete dialog.dataset.flightSettings;
     pointers.clear(); grab=gesture=null;
     birdButton.setAttribute('aria-pressed',String(active));
     birdButton.textContent=active ? '飛行を終了' : '飛行モード';
@@ -1092,8 +1143,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       view.pitch=.17;
       setEyeHeight(clamp(eyeHeight(),12,high));
       bird={phase:0,effort:0,turn:0,bank:0,climb:0,x:0,y:0,fold:0,boost:0,gust:0,wind:0,sampleIn:0,gear:2,speed:0,
+        approach:0,landing:-1,launch:-1,queued:false,
         touch:matchMedia('(pointer: coarse)').matches};
-      birdSpeed.textContent='2速';
       birdState('ready');
     } else {
       bird=null;
@@ -1105,7 +1156,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   function shiftGear() {
     if (bird?.state!=='flying') return;
     bird.gear=bird.gear%3+1;
-    birdSpeed.textContent=bird.gear+'速';
+    showFlightSpeed();
   }
   window.addEventListener('keydown',e=>{
     if (bird && e.key==='Escape') { e.preventDefault(); toggleBird(false); }
@@ -1120,7 +1171,56 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   });
   window.addEventListener('blur',pauseBird);
   document.addEventListener('visibilitychange',()=>{ if (document.hidden) pauseBird(); });
+  function steer(x,y) {
+    // A circular dead zone preserves the bearing even close to the axes.
+    const radius=Math.hypot(x,y);
+    const strength=clamp((radius-.08)/.92,0,1)**1.12;
+    bird.x=radius ? x/radius*strength : 0;
+    bird.y=radius ? y/radius*strength : 0;
+    if (bird.state!=='flying') birdState('flying');
+  }
+  function straighten() {
+    if (bird) bird.turn=bird.climb=bird.x=bird.y=0;
+  }
+  let padPointer=null;
+  function centerPad(e) {
+    if (padPointer===null || (e && e.pointerId!==padPointer)) return;
+    padPointer=null;
+    stick.style.transform='';
+    straighten();
+  }
+  function movePad(e) {
+    if (!bird || e.pointerId!==padPointer) return;
+    const rect=flightPad.getBoundingClientRect();
+    if (!rect.width || !rect.height) { centerPad(); return; }
+    steer(2*(e.clientX-rect.left)/rect.width-1,1-2*(e.clientY-rect.top)/rect.height);
+    stick.style.transform='translate('+bird.x*145+'%,'+(-bird.y*145)+'%)';
+  }
+  flightPad.onpointerdown=e=>{
+    if (!bird || !e.isPrimary || e.button!==0 || padPointer!==null || bird.state==='landed') return;
+    bird.touch=true;
+    bird.tapStart=bird.tap=null;
+    padPointer=e.pointerId;
+    flightPad.setPointerCapture(padPointer);
+    movePad(e);
+  };
+  flightPad.onpointermove=movePad;
+  flightPad.onpointerup=flightPad.onpointercancel=flightPad.onlostpointercapture=centerPad;
+  flightPad.oncontextmenu=e=>e.preventDefault();
+  flightAction.onclick=()=>{
+    if (!bird) return;
+    if (bird.state==='landed') { takeOff(); return; }
+    if (bird.state!=='flying') steer(0,0);
+    shiftGear();
+  };
+  get('flight-settings').onclick=()=>{
+    pauseBird();
+    dialog.dataset.flightSettings='';
+    get('controls').scrollTop=0;
+  };
+  get('flight-back').onclick=()=>{ delete dialog.dataset.flightSettings; };
   function steerBird(e) {
+    if (padPointer!==null) return;
     if (!e.isPrimary) { bird.tapStart=null; return; }
     bird.touch=e.pointerType==='touch';
     if (e.type==='pointerdown') {
@@ -1130,18 +1230,12 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     }
     if (bird.state==='landed') return;
     const r=canvas.getBoundingClientRect();
-    // A circular dead zone preserves the bearing even close to the axes.
-    const x=2*(e.clientX-r.left)/r.width-1, y=1-2*(e.clientY-r.top)/r.height;
-    const radius=Math.hypot(x,y);
-    const strength=clamp((radius-.08)/.92,0,1)**1.12;
-    bird.x=radius ? x/radius*strength : 0;
-    bird.y=radius ? y/radius*strength : 0;
-    if (bird.state!=='flying') birdState('flying');
+    steer(2*(e.clientX-r.left)/r.width-1,1-2*(e.clientY-r.top)/r.height);
   }
   canvas.addEventListener('pointerup',e=>{
-    if (!bird || !e.isPrimary || e.button!==0) return;
+    if (!bird || padPointer!==null || !e.isPrimary || e.button!==0) return;
     // Stop steering immediately. The bank eases back to level independently.
-    if (e.pointerType==='touch') bird.turn=bird.climb=bird.x=bird.y=0;
+    if (e.pointerType==='touch') straighten();
     const start=bird.tapStart, previous=bird.tap;
     bird.tapStart=null;
     if (!start || start.state!==bird.state || (e.pointerType==='touch' && e.timeStamp-start.time>400) ||
@@ -1155,9 +1249,14 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   function takeOff() {
     if (bird.state!=='landed') return;
     bird.tap=bird.tapStart=null;
+    // A quick double tap during touchdown must not snap to a standing pose.
+    if (bird.landing<1) { bird.queued=true; return; }
+    bird.queued=false;
+    bird.landing=-1;
+    bird.launch=0;
     bird.speed=0;
-    bird.boost=.95;
-    bird.x=bird.y=bird.turn=bird.climb=0;
+    bird.boost=timing[avatar.value].launch*.7;
+    bird.x=bird.y=bird.turn=bird.bank=bird.climb=bird.approach=0;
     birdState('flying');
   }
   function flyStep(dt) {
@@ -1172,14 +1271,21 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     // First gear is a bird's glide (18 m/s). The higher gears follow the
     // viewer's altitude-dependent wheel travel in km per nominal notch.
     const target=bird.gear===1 ? .018 : flightKm(eyeHeight())*(bird.gear===2 ? .65 : 2.8);
-    bird.speed+=(target-bird.speed)*smooth;
     const vertical=bird.gear===1 ? 12 :
       (25+.66*eyeHeight())*(bird.gear===3 ? 1.8 : 1);
+    // Flare over the last fraction of a second. The length of the approach
+    // follows the descent rate, including low-speed and high-speed passes.
+    const clearance=Math.max(0,eyeHeight()-2);
+    const zone=clamp(-bird.climb*vertical*.75,4,42);
+    const approach=bird.climb<0 && !bird.boost ? 1-ease(.08,1,clearance/zone) : 0;
+    bird.approach=Math.max(approach,bird.approach*Math.exp(-dt*9));
+    const braking=avatar.value==='airplane' ? .38 : .78;
+    bird.speed+=(target*(1-braking*bird.approach)-bird.speed)*smooth;
     // Look along the same bearing and vertical scale as the flight path.
     // Retain a little foreground at level flight for visual orientation.
     const slope=Math.atan2(vertical*bird.climb*view.exaggeration,Math.max(.018,bird.speed)*1000);
     const aim=.12*(1-Math.abs(bird.climb))-clamp(slope,-1.26,1.26);
-    view.pitch+=(aim-view.pitch)*smooth;
+    view.pitch+=(aim+(.17-aim)*bird.approach-view.pitch)*smooth;
     let altitude=view.focusHeight;
     const steps=Math.max(1,Math.ceil(dt*60),Math.ceil(bird.speed*dt/Math.max(.005,grid.step/6)));
     const step=dt/steps;
@@ -1200,6 +1306,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       if (altitude<=floor+2 && bird.boost<=0) {
         setEyeHeight(2);
         bird.landPitch=view.pitch;
+        bird.landing=0;
+        bird.approach=0;
+        bird.launch=-1;
+        bird.speed=0;
         birdState('landed');
         break;
       }
@@ -1222,22 +1332,37 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   }
   function advanceBird(now) {
     if (!bird) return false;
-    if (bird.last && bird.state!=='flying' && !(bird.state==='landed' && bird.fold<1)) return false;
+    if (bird.last && bird.state!=='flying' && !(bird.state==='landed' && bird.landing<1)) return false;
     const dt=bird.last ? clamp((now-bird.last)/1000,0,.12) : 0;
     bird.last=now;
-    if (bird.state==='flying' && dt) flyStep(dt);
+    const duration=timing[avatar.value];
+    if (bird.state==='flying' && dt) {
+      let move=dt;
+      if (bird.launch>=0) {
+        const previous=bird.launch;
+        bird.launch+=dt/duration.launch;
+        // Leave time for a crouch or engine run-up with feet/wheels planted.
+        move=clamp((bird.launch-.3)*duration.launch,0,dt);
+        bird.fold=1-ease(.1,.7,bird.launch);
+        if (avatar.value==='eagle' && previous<.3 && bird.launch>=.3) bird.phase=Math.PI/2;
+        if (bird.launch>=1) bird.launch=-1;
+      }
+      if (move>0) flyStep(move);
+    }
     const landed=bird.state==='landed', flying=bird.state==='flying';
     if (flying || landed) {
-      bird.fold=clamp(bird.fold+(landed ? 1 : -1)*dt*2.8,0,1);
       if (landed) {
-        view.pitch=.17+(bird.landPitch-.17)*(1-bird.fold)**2;
+        bird.landing=Math.min(1,bird.landing+dt*(bird.queued ? 2.5 : 1)/duration.land);
+        bird.fold=ease(.08,.92,bird.landing);
+        view.pitch=.17+(bird.landPitch-.17)*(1-ease(0,.52,bird.landing));
+        bird.climb=bird.turn=bird.bank=0;
         cameraReadoutPending=redraw=true;
       }
       // Ramp up to sustained power strokes even in a gentle climb. Release
       // the effort gradually as the bird levels out, without resetting phase.
       const power=bird.boost ? 1 : clamp(bird.climb*5,0,1);
       bird.effort+=(power-bird.effort)*(1-Math.exp(-dt*(power>bird.effort ? 13 : 5)));
-      bird.phase+=dt*(10+bird.effort*(6.5+2.8*Math.max(0,bird.climb)));
+      bird.phase+=dt*(10+(avatar.value==='eagle' ? bird.effort*(6.5+2.8*Math.max(0,bird.climb)) : 0));
       bird.sampleIn-=dt;
       if (bird.sampleIn<=0) { bird.wind=wingWind(); bird.sampleIn=.15; }
       bird.gust+=(bird.wind-bird.gust)*(1-Math.exp(-dt*3));
@@ -1248,10 +1373,13 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const beats=clamp((Math.cos(arc-2.8)-.52)*3,0,1);
     const glide=clamp(.02+.64*beats+Math.min(0,bird.climb),0,1);
     const lift=bird.boost ? 1 : glide+(1-glide)*bird.effort;
-    models[avatar.value](birdModel,{phase,bank:bird.bank,turn:bird.turn,climb:bird.climb,
+    const flyingPose=1-bird.approach;
+    models[avatar.value](birdModel,{phase,bank:bird.bank*flyingPose,turn:bird.turn*flyingPose,climb:bird.climb*flyingPose,
+      approach:bird.approach,landing:bird.landing,launch:bird.launch,
       grounded:bird.fold,shadow:clamp((12-eyeHeight())/10,0,1),
       lift,gust:bird.gust});
-    return flying || (landed && bird.fold<1);
+    if (landed && bird.queued && bird.landing===1) takeOff();
+    return bird.state==='flying' || (landed && bird.landing<1);
   }
   canvas.onwheel=e=>{
     e.preventDefault();

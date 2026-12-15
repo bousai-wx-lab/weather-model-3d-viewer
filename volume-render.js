@@ -731,6 +731,7 @@ function createRenderer(gl,notify) {
   const buffers = new Map();
   function disposeBatch(batch) {
     gl.deleteBuffer(batch.buffer);
+    if (batch.indices) gl.deleteBuffer(batch.indices);
   }
   // Cache cloud radiance independently of the animated wind overlay. The two
   // offscreen images hold the opaque scene distance and premultiplied cloud.
@@ -800,14 +801,22 @@ function createRenderer(gl,notify) {
     for (const texture of textures.values()) gl.deleteTexture(texture);
     textures.clear();
   }
-  function upload(layer, vertices, mode, band=0) {
+  function upload(layer, vertices, mode, band=0, indices=null) {
     if (layer==='terrain' || layer==='buildings') terrainRevision++;
     const name=band+'/'+layer;
     const dynamic=layer==='windMotion' || layer==='wind';
     const data=vertices instanceof Float32Array ? vertices : new Float32Array(vertices);
     const batch=buffers.get(name) ?? {buffer:gl.createBuffer(),mode:gl[mode]};
     batch.stride=dynamic ? windStride : 11;
-    batch.count=data.length/batch.stride;
+    batch.count=indices ? indices.length : data.length/batch.stride;
+    if (indices) {
+      batch.indices ??=gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,batch.indices);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
+    } else if (batch.indices) {
+      gl.deleteBuffer(batch.indices);
+      batch.indices=null;
+    }
     gl.bindBuffer(gl.ARRAY_BUFFER,batch.buffer);
     if (dynamic) {
       if (!batch.capacity || batch.capacity<data.byteLength) {
@@ -880,7 +889,10 @@ function createRenderer(gl,notify) {
       gl.uniform1f(uniforms.kind,kind);
       gl.uniform1f(uniforms.alpha,alpha);
       gl.uniform1f(uniforms.pixels,pixels * ratio);
-      gl.drawArrays(batch.mode,0,batch.count);
+      if (batch.indices) {
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,batch.indices);
+        gl.drawElements(batch.mode,batch.count,gl.UNSIGNED_SHORT,0);
+      } else gl.drawArrays(batch.mode,0,batch.count);
     };
     if (!bands?.length) return;
     selectBand(bands[0]);
@@ -1060,7 +1072,7 @@ export function amedasGeometry(grid,heightAt,stations) {
   return vertices;
 }
 
-export function terrainMesh(grid,elevation,subdivisions) {
+export function terrainMesh(grid,elevation,subdivisions,indexed=false) {
   const width=(grid.nx-1)*grid.step, height=(grid.ny-1)*grid.step;
   const n=subdivisions+1, count=n*n;
   const points=new Float32Array(count*11);
@@ -1083,12 +1095,21 @@ export function terrainMesh(grid,elevation,subdivisions) {
     points[k+7]=slope(south*n+i,north*n+i,(north-south)*height/subdivisions*1000);
     points[k+8]=1;
   }
-  const terrain=new Float32Array(subdivisions*subdivisions*6*11);
+  // The two triangles in neighbouring cells share positions, UVs and normals.
+  // Keep the expanded triangle list for the software renderer.
+  const indices=indexed && count<=65535 ? new Uint16Array(subdivisions*subdivisions*6) : null;
+  const terrain=indices ? points : new Float32Array(subdivisions*subdivisions*6*11);
   let at=0;
   for (let j=0;j<n-1;j++) for (let i=0;i<n-1;i++) {
     const a=j*n+i,b=a+1,c=a+n,d=c+1;
-    if (![a,b,c,d].every(v=>Number.isFinite(points[v*11+2]))) continue;
-    for (const v of [a,b,d,a,d,c]) { terrain.set(points.subarray(v*11,v*11+11),at); at+=11; }
+    if (!Number.isFinite(points[a*11+2]) || !Number.isFinite(points[b*11+2]) ||
+        !Number.isFinite(points[c*11+2]) || !Number.isFinite(points[d*11+2])) continue;
+    if (indices) {
+      indices[at++]=a; indices[at++]=b; indices[at++]=d;
+      indices[at++]=a; indices[at++]=d; indices[at++]=c;
+    } else {
+      for (const v of [a,b,d,a,d,c]) { terrain.set(points.subarray(v*11,v*11+11),at); at+=11; }
+    }
   }
   function heightAt([lon,lat]) {
     const x=((lon-grid.lon)*grid.kx/width+.5)*subdivisions;
@@ -1103,7 +1124,7 @@ export function terrainMesh(grid,elevation,subdivisions) {
       ? sw+(se-sw)*fromWest+(ne-se)*fromSouth
       : sw+(nw-sw)*fromSouth+(ne-nw)*fromWest;
   }
-  return {vertices:terrain.subarray(0,at),heightAt};
+  return {vertices:indices ? terrain : terrain.subarray(0,at),indices:indices?.subarray(0,at),heightAt};
 }
 
 // A whole trail is outside only if every node is beyond the same frustum

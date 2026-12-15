@@ -7,11 +7,11 @@
   <meta name="description" content="気象庁のMSMの3時間予報を、風・降水・雲・湿数の立体地図で見るツール。">
   <meta name="theme-color" content="#101318">
   <title>Weather Model 3D Viewer | Bousai Wx Lab</title>
-  <link rel="stylesheet" href="style.css?v=eagle-3">
+  <link rel="stylesheet" href="style.css?v=flight-4">
   <link rel="icon" href="bousai-wx-lab-icon.png" type="image/png">
   <meta name="referrer" content="no-referrer">
   <link rel="canonical" href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/">
-  <script type="module" src="forecast-3d.js?v=eagle-3"></script>
+  <script type="module" src="forecast-3d.js?v=flight-4"></script>
 </head>
 <body>
   <dialog open id="volume-dialog" aria-labelledby="volume-title">
@@ -29,7 +29,7 @@
           <option value="airplane">飛行機</option>
           <option value="hero">ヒーロー</option>
         </select>
-        <span id="volume-bird-speed" aria-live="polite" hidden></span>
+        <span id="volume-bird-speed" aria-label="飛行速度" aria-live="polite" hidden></span>
       </div>
       <strong id="volume-model" aria-live="polite"></strong>
       <button id="volume-retry" type="button" aria-describedby="volume-graphics-info" hidden>WebGLを再試行</button>
@@ -51,14 +51,27 @@
         <div id="volume-scale"></div>
         <div class="volume-credit"><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a><span id="volume-building-credit" hidden> · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a></span></div>
       </div>
-      <aside class="volume-controls" aria-label="3D表示の設定">
+      <section class="flight-panel" aria-label="飛行操作">
+        <div class="flight-info">
+          <div class="flight-level">対地高度 <strong id="volume-flight-height"></strong></div>
+          <button id="volume-flight-action" type="button"></button>
+          <button id="volume-flight-settings" type="button" aria-controls="volume-controls">表示設定</button>
+        </div>
+        <div id="volume-flight-pad" role="group" aria-label="操縦パッド。上で上昇、下で下降、左右で旋回。指を離すと直進します。">
+          <span aria-hidden="true">上昇</span><span aria-hidden="true">下降</span>
+          <span aria-hidden="true">◀</span><span aria-hidden="true">▶</span>
+          <i id="volume-stick" aria-hidden="true"></i>
+        </div>
+      </section>
+      <aside class="volume-controls" id="volume-controls" aria-label="3D表示の設定">
+        <button id="volume-flight-back" type="button">操縦に戻る</button>
         <div id="volume-graphics-info" role="status" hidden></div>
         <section class="volume-control-section" aria-labelledby="volume-view-heading">
           <h3 id="volume-view-heading">視点</h3>
           <div id="volume-bird-help" hidden>
             <strong>↑ 上昇　↓ 下降　← → 旋回</strong>
-            <span class="bird-mouse">中央で直進、クリックで変速。地図の外で一時停止し、着地後はダブルクリックで離陸します。</span>
-            <span class="bird-touch">指を離すと直進、タップで変速。着地後はダブルタップで離陸します。</span>
+            <span class="bird-mouse">中央で直進、クリックで速度を切り替えます。地図の外で一時停止し、着地後はダブルクリックで離陸します。</span>
+            <span class="bird-touch">指を離すと直進します。地図をタップすると速度が変わり、着地後はダブルタップで離陸します。</span>
             <span id="volume-bird-status" role="status" hidden></span>
           </div>
           <div class="volume-height-readout"><span>地表からの高さ</span><strong id="volume-agl">—</strong></div>
@@ -157,7 +170,8 @@
         </details>
         <details><summary>操作・データの読み方</summary>
           <p>ホイールで視線に沿って前進・後退します。上空では大きく進み、地面に近づくほどゆっくり進みます。「真下」での下降は、ひと刻みで地表からの高さの約2割、最大25 kmが目安です。地面をドラッグすると、地表からの高さを保ちながら、つかんだ地点が指やポインターに付いてきます。空をドラッグすると同じ対地高度で移動します。Shift＋ドラッグで見回せます。タッチは1本指で移動、2本指で拡大・縮小します。矢印キーまたはW・A・S・Dでも移動できます。地面をダブルクリックすると、その地点の同じ対地高度へ移動します。</p>
-          <p>「飛行モード」ではワシ・飛行機・ヒーローを選べます。地図の上側で上昇、下側で下降、左右で旋回します。中央に戻すか指を離すと直進します。飛行中はクリックかタップで2速、3速、1速の順に切り替わります。1速はワシの滑空をイメージした速さで、2速と3速は高度に応じて速く進みます。地形に着地すると停止し、ダブルクリックまたはダブルタップで離陸します。「飛行を終了」かEscで通常の地図操作に戻ります。</p>
+          <p>「飛行モード」ではワシ・飛行機・ヒーローを選べます。地図の上側で上昇、下側で下降、左右で旋回します。中央に戻すか指を離すと直進します。飛行中にクリックかタップで速度が標準→高速→低速の順に切り替わります。低速はワシの滑空をイメージした速さで、標準と高速は高度に応じて速く進みます。地形に着地すると停止し、ダブルクリックまたはダブルタップで離陸します。「飛行を終了」かEscで通常の地図操作に戻ります。</p>
+          <p class="flight-phone-help">スマホでは地図の外の操縦パッドでも飛べます。中心から離すほど大きく曲がり、上昇・下降も速くなります。速度ボタンは着地すると「離陸」に変わります。</p>
           <p>飛行アイコンの動きは演出です。羽先の揺れには飛行位置のMSMの水平風を使い、モデルの地上10 mより低い場所では10 mの風を使います。高さは視点の位置です。</p>
           <p>「全域」でモデル全体を真上から見渡せます。「北↑」で北を上にし、「初期視点」で最初の位置に戻ります。タッチ画面では「＋」「−」やピンチで拡大・縮小できます。</p>
           <p>全層では、地上10 mと上空の各気圧面・層間から粒を出します。上空では粒の位置と経過時間に応じて東西風・南北風・鉛直風を補間します。3時間後の対象日時が選べる場合は、次の初期値のFT3までの風の変化も追えます。風が強い区間ほど粒は速く進みます。</p>

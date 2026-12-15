@@ -1,14 +1,60 @@
-// Body axes in centimetres: right, headward and dorsal. Rotate the skeleton
-// before projecting it so a diving pilot can pass through an end-on view.
-export function drawSkyHero(canvas,{phase=0,bank=0,climb=0,grounded=0,shadow=0,turn=0,gust=0}) {
+// Body axes in centimetres: right, headward and dorsal.
+export function drawSkyHero(canvas,{phase=0,bank=0,climb=0,grounded=0,shadow=0,turn=0,gust=0,
+  approach=0,landing=-1,launch=-1}) {
   const ctx=canvas.getContext('2d');
-  const {sin,cos,abs,PI}=Math, g=grounded, air=1-g;
+  const {sin,cos,abs,PI}=Math;
   const mix=(a,b,t)=>a+(b-a)*t;
   const blend=(a,b,t)=>a.map((v,i)=>mix(v,b[i],t));
+  const ease=(a,b,t)=>{
+    const v=Math.max(0,Math.min(1,(t-a)/(b-a)));
+    return v*v*(3-2*v);
+  };
+  // Brace before contact, absorb the impact, then recover in two steps.
+  // At takeoff the fist leads and the trailing boot leaves the ground last.
+  const departing=launch>=0, arriving=!departing && landing>=0;
+  const brake=departing?0:arriving?1:ease(0,1,approach);
+  const brace=brake*(1-ease(.33,.95,landing));
+  const impact=arriving?ease(0,.16,landing)*(1-ease(.26,.78,landing)):0;
+  const charge=ease(0,.19,launch)*(1-ease(.19,.31,launch));
+  const spring=ease(.30,.48,launch)*(1-ease(.48,.85,launch));
+  const g=departing?1-ease(.30,.82,launch):mix(grounded,1,brake), air=1-g;
+  // The fist is already out at push-off and stays there until contact.
+  const armFold=departing?1-ease(.04,.30,launch):arriving?ease(0,.37,landing):grounded;
+  const grip=Math.max(air,1-armFold,impact,charge);
+  const drop=3*brace+30*impact+26*charge-8*spring;
+  const lean=.09*brace+.44*impact+.4*charge;
+  const twist=.19*impact-.14*charge;
+  const hipShift=9*impact+8*charge;
+  const co=cos(lean),si=sin(lean),ct=cos(twist),st=sin(twist);
   const wave=sin(phase*.47), flutter=gust*sin(phase*1.8);
-  const pitch=mix(.77+climb*(climb<0?1.79:.77)+.018*wave,1.37,g);
-  const roll=bank*.68*air, yaw=turn*.52*air, tilt=bank*.32*air;
-  function project([x,y,z]) {
+  // The chase camera pitches with a dive. Keep looking down the back so
+  // the leading fist stays beyond the head and the boots stay nearest.
+  const pitch=mix(.94+climb*(climb<0 ? .15 : .27)+.012*wave,1.37,g);
+  const roll=bank*.32*air, yaw=turn*.055*air, tilt=bank*.33*air;
+  // Turn at the waist. The chest, neck and entire leading arm share one
+  // forward axis. The hips and trailing boots follow the slower bank.
+  const heading=turn*.30*air, elevation=climb*.115*air, twistLead=turn*.18*air;
+  const ch=cos(heading),sh=sin(heading),ce=cos(elevation),se=sin(elevation);
+  const cr=cos(twistLead),sr=sin(twistLead);
+  // The chest hinges forward around the hips. Convert planted leg points
+  // to the same local frame so this hinge never rotates a foot off its mark.
+  function lower([x,y,z]) {
+    y+=drop; z-=hipShift;
+    const back=x*st+z*ct;
+    return [x*ct-z*st,y*co-back*si,y*si+back*co];
+  }
+  function project([right,along,dorsal]) {
+    const weight=ease(10,42,along);
+    if (weight>0) {
+      const u=right*cr+dorsal*sr, v=dorsal*cr-right*sr;
+      const axis=(along-10)*ce-v*se;
+      const top=(along-10)*se+v*ce;
+      right=mix(right,u*ch+axis*sh,weight);
+      along=mix(along,10+axis*ch-u*sh,weight);
+      dorsal=mix(dorsal,top,weight);
+    }
+    const rear=dorsal*co-along*si;
+    const x=right*ct+rear*st, y=along*co+dorsal*si-drop, z=rear*ct-right*st+hipShift;
     const across=x*cos(roll)+z*sin(roll), back=z*cos(roll)-x*sin(roll);
     const forward=y*cos(yaw)-across*sin(yaw), side=across*cos(yaw)+y*sin(yaw);
     const up=forward*sin(pitch)+back*cos(pitch);
@@ -97,13 +143,13 @@ export function drawSkyHero(canvas,{phase=0,bank=0,climb=0,grounded=0,shadow=0,t
   panel([[-3,46,12],[3,46,12],[2,33,12],[0,29,12],[-2,33,12]],sea,.65,5);
   segment([0,44,13],[0,34,13],.9,.8,light,0,6);
   const skin=['#ffdbac','#c38054','#75422e'], hair=['#704639','#38231f','#201517'];
-  const look=turn*.63*air+.085+.035*wave;
-  const extension=air*(.67-.22*climb+.024*wave);
+  const look=turn*.28*air+.12*impact;
+  const extension=air*(.67-.19*climb)+lean*.62+.15*spring;
   // Turn the neck into the flight path ahead of the bank.
   function head(x,y,z) {
     const side=x*cos(look)-z*sin(look), fore=z*cos(look)+x*sin(look);
-    return [air*turn*3.6+side,74+y*cos(extension)-fore*sin(extension),
-      air*(14+climb*2)-1+y*sin(extension)+fore*cos(extension)];
+    return [air*turn*1.6+side,74+y*cos(extension)-fore*sin(extension),
+      air*(13+climb*3)-1+y*sin(extension)+fore*cos(extension)];
   }
   segment([0,54,3],head(0,-5,2),7.3,6.2,skin,.65,1);
   segment([0,54,3],[0,58,5],9.2,7.6,graphite,.65,2);
@@ -123,15 +169,42 @@ export function drawSkyHero(canvas,{phase=0,bank=0,climb=0,grounded=0,shadow=0,t
     const p=(x,y,z)=>[x*h,y,z];
     const pose=(a,b)=>blend(a,b,g);
     const flex=(wave*1.1+flutter)*air;
-    const shoulder=p(21,50,0);
-    const sweep=climb*8+flex+bank*h*4;
-    const elbow=pose(p(49,40+sweep*.4,-3+h*bank*4),p(24,21,1));
-    const wrist=pose(p(74,38+sweep,1+flex*2+h*bank*6),p(23,-4,-5));
-    const hand=pose(p(85,36+sweep,1+flex*2+h*bank*7),p(22,-15,-6));
-    const hip=p(8,0,0);
-    const knee=pose(p(13,-40+h*2,-3+h*3),p(10,-41,-2));
-    const ankle=pose(p(16,-79+h*3,10+h*6+flex),p(12,-82,0));
-    const toe=pose(p(18,-93+h*3,5+h*6+flex),p(16,-87,-15));
+    const leading=h===1;
+    const shoulder=pose(leading?p(19,55,8):p(21,48,0),p(21,50,0));
+    // Draw the elbow in front of the chest only while grounded. In the air
+    // each joint is a fixed distance along the same line from the shoulder.
+    const swing=PI*armFold;
+    const reach=(joint,length,rest,angle)=>{
+      return [mix(joint[0],rest[0],armFold),
+        joint[1]+mix(length,joint[1]-rest[1],armFold)*cos(angle),
+        mix(joint[2],rest[2],armFold)-length*sin(angle)];
+    };
+    const armBend=.55*sin(swing);
+    const elbow=leading?reach(shoulder,30,[24+8*impact,21+6*charge,1-10*impact+16*charge],swing+armBend):
+      pose(p(42,27,9+flex),p(24+16*brace+8*charge,21+10*brace,1+9*brace+14*charge));
+    const wrist=leading?reach(elbow,26,[23+9*impact,-4+14*charge,-5-19*impact+6*charge],swing-armBend):
+      pose(p(34,9,-10+flex),p(23+33*brace+3*charge,-4+20*brace,-5+19*brace));
+    const hand=leading?reach(wrist,9,[22+10*impact,-15+17*charge,-6-24*impact],swing-armBend):
+      pose(p(30,3,-15+flex),p(22+41*brace,-15+25*brace,-6+21*brace));
+
+    // The two shins pivot around fixed ankles while the pelvis sinks.
+    // Solve each knee on the circle halfway between hip and ankle.
+    const step=leading?ease(.67,.93,landing):ease(.44,.70,landing);
+    const spread=brake*(1-step), lift=brake*7*sin(PI*step)+spring*(leading?13:8);
+    const legs=departing?1-ease(leading ? .34 : .42,leading ? .74 : .88,launch):g;
+    const plant=p(12+7*spread,-82+lift,-h*8*spread);
+    const pelvis=p(8,-drop,hipShift);
+    const delta=plant.map((v,i)=>v-pelvis[i]);
+    const square=delta.reduce((sum,v)=>sum+v*v,0);
+    const outward=h*(.65*brace+.6*charge);
+    const dot=(outward*delta[0]-delta[2])/square;
+    const bend=[outward,0,-1].map((v,i)=>v-dot*delta[i]);
+    const radius=Math.sqrt(Math.max(4,41*41-square/4))/Math.hypot(...bend);
+    const bent=blend(plant,pelvis,.5).map((v,i)=>v+radius*bend[i]);
+    const hip=lower(pelvis);
+    const knee=lower(blend(p(13,-40+h*2-drop,-3+h*3),bent,legs));
+    const ankle=lower(blend(p(16,-79+h*3-drop,10+h*6+flex),plant,legs));
+    const toe=lower(blend(p(18,-93+h*3-drop,5+h*6+flex),p(16+7*spread,-87+lift,-15-h*8*spread),legs));
     segment(hip,knee,9,6.4,graphite);
     segment(blend(hip,knee,.15),blend(hip,knee,.53),9,7.6,sea,.6,2);
     segment(blend(hip,knee,.58),blend(hip,knee,.66),7.5,7.3,ink,.3,1);
@@ -141,7 +214,8 @@ export function drawSkyHero(canvas,{phase=0,bank=0,climb=0,grounded=0,shadow=0,t
     segment(blend(knee,ankle,.64),blend(knee,ankle,.72),5.4,5.1,ice,.35,3);
     segment(blend(knee,ankle,.83),ankle,5.6,5.4,ink,.5,1);
     segment(ankle,toe,5.7,4.7,graphite);
-    const heel=ankle.map((v,i)=>v+[0,-3.3,3.5][i]);
+    const heel=lower(blend(p(16,-82.3+h*3-drop,13.5+h*6+flex),
+      p(12+7*spread,-85.3+lift,3.5-h*8*spread),legs));
     segment(heel,blend(heel,toe,.63),4.9,4.4,ink,.4,2);
     segment(heel,blend(heel,toe,.27),3.6,3.4,sea,.4,3);
 
@@ -152,9 +226,15 @@ export function drawSkyHero(canvas,{phase=0,bank=0,climb=0,grounded=0,shadow=0,t
     segment(elbow,wrist,5.7,3.9,sea);
     segment(blend(elbow,wrist,.52),blend(elbow,wrist,.83),5.6,4.6,graphite,.7,2);
     segment(blend(elbow,wrist,.82),blend(elbow,wrist,.91),4.6,4.3,gold,.45,3);
-    segment(wrist,hand,4.2,3.1,graphite);
+    segment(wrist,hand,4.2,3.1+(leading?2.6:1.3)*grip,graphite);
+    if (leading && grip>0) {
+      // The glove closes over the fingers, with the thumb tucked inside.
+      const knuckle=offset=>[hand[0]+offset,hand[1]+2*sin(swing),hand[2]+2*cos(swing)];
+      segment(knuckle(-3.5*grip),knuckle(3.5*grip),2.7*grip,2.4*grip,graphite,.6*grip,4);
+    }
     const thumb=blend(wrist,hand,.35);
-    segment(thumb,[thumb[0]-4*h*g,thumb[1]+4*air,thumb[2]-1],2,1.6,ink,.4,2);
+    const tucked=leading?[-5*cos(swing),5*sin(swing)+1]:[4,0];
+    segment(thumb,[thumb[0]+mix(tucked[0],-4*h,armFold),thumb[1]+tucked[1]*(1-armFold),thumb[2]-1],2,1.6,ink,.4,2);
     panel([p(6,55,9),p(20,51,6),p(16,43,9),p(11,39,11),p(7,44,12)],ice,.7,3);
     panel([p(16,40,8),p(9,36,11),p(7,21,9),p(13,29,7)],graphite,.55,4);
     segment(p(11,12,7),p(11,8,7),2.9,2.9,sea,.5,3);
@@ -169,13 +249,25 @@ export function drawSkyHero(canvas,{phase=0,bank=0,climb=0,grounded=0,shadow=0,t
   }
   // A pleated mantle, fastened at the shoulder blades. Wind waves travel
   // down the cloth and the weighted brass hem trails the pilot's turn.
+  // Send a wave down the fabric. The hem floats past the crouch, settles
+  // with a smaller second ripple and catches the air after the shoulders.
+  const rows=Array.from({length:15},(_,i)=>{
+    const t=i/14;
+    const breeze=departing?ease(.29+.25*t,.69+.27*t,launch):
+      air+brake*(.16+.62*t)*(1-ease(.04+.19*t,.47+.34*t,landing));
+    const lag=landing-.17*t;
+    const float=arriving?sin(10*Math.max(0,lag))*(1-ease(.13,.76,lag)):0;
+    const trail=ease(.19+.15*t,.38+.19*t,launch)*(1-ease(.44+.19*t,.78+.2*t,launch));
+    return {breeze,float,trail};
+  });
   const fabric=(u,t)=>{
+    const {breeze,float,trail}=rows[Math.round(t*14)];
     const ripple=sin(phase*.63-t*6+u*1.6);
-    const drift=air*(wave*5-27*bank+gust*6*sin(phase*1.37-t*4))+g*3;
-    const wide=13+t*(9+air*(14+3*ripple));
+    const drift=breeze*(wave*5-27*bank*air+gust*6*sin(phase*1.37-t*4))+(1-breeze)*3-7*float;
+    const wide=13+t*(9+breeze*(14+3*ripple)+4*float-4*trail);
     return [u*wide+drift*t*t,
-      47-t*(80+8*abs(u))+3*t*ripple*air,
-      12+6*sin(t*PI)+t*(4+air*(16+gust*7+6*ripple))+3*t*cos(u*PI*3)];
+      47-t*(80+8*abs(u))+3*t*ripple*breeze+t*t*(19*float+8*charge-5*trail),
+      12+6*sin(t*PI)+t*(4+breeze*(16+gust*7+6*ripple)+11*float-5*trail)+3*t*cos(u*PI*3)];
   };
   const folds=['#bd521c','#ed781b','#ffae32','#f58c1a','#c65611','#ff9e18','#ffc748','#e26a12','#f89e1c','#fdb02c','#d06213','#ad4311'];
   for (let row=0;row<14;row++) {
@@ -201,7 +293,10 @@ export function drawSkyHero(canvas,{phase=0,bank=0,climb=0,grounded=0,shadow=0,t
   ctx.save();
   ctx.setTransform(1,0,0,1,0,0);
   ctx.clearRect(0,0,canvas.width,canvas.height);
-  const zoom=Math.min(1.18,141/extentX,104/extentY);
+  // Allow room for the fist as it swings up, before it crosses the top
+  // of the standing silhouette. Keep the soles fixed until push-off.
+  const room=ease(.30,.47,launch)*(1-ease(.54,.92,launch));
+  const zoom=Math.min(1.18-.36*room,141/extentX,104/extentY);
   const scale=Math.min(canvas.width/300,canvas.height/225)*zoom;
   ctx.translate(canvas.width/2,canvas.height/2);
   ctx.scale(scale,scale);

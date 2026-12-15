@@ -1,23 +1,55 @@
 // The airframe is built in right, forward, up coordinates. Each rigid part
 // shares the same camera, including the spinning propeller and landing gear.
-export function drawAirplane(canvas, { phase, bank, climb, grounded, shadow, turn, gust = 0 }) {
+const propellers = new WeakMap();
+
+function ease(start, end, value) {
+  const t = Math.max(0, Math.min(1, (value-start)/(end-start)));
+  return t*t*(3-2*t);
+}
+
+export function drawAirplane(canvas, {
+  phase, bank, climb, grounded, shadow, turn, gust = 0,
+  approach = 0, landing = -1, launch = -1
+}) {
   const ctx = canvas.getContext("2d");
   const { sin, cos, PI, abs } = Math;
-  const g = grounded, air = 1 - g;
-  const roll = air * (bank + gust * .018 * sin(phase * 1.8));
-  const pitch = .22*g + air*(.54 + (climb > 0 ? .88 : 1.52)*climb);
-  const yaw = 1.2*g + air*(turn*.52);
+  const g = grounded, arriving = landing >= 0, departing = launch >= 0;
+  const flare = arriving ? 1-ease(.04,.37,landing) : ease(.06,1,approach);
+  const rotation = ease(.14,.38,launch)*(1-ease(.5,.99,launch));
+  const control = arriving ? 0 : departing ? ease(.36,.94,launch) : (1-g)*(1-flare);
+  const gear = departing ? 1-ease(.51,.87,launch) : arriving ? 1 : Math.max(g,ease(.05,.76,approach));
+  const flaps = departing ? .5*(1-ease(.58,.98,launch))
+    : arriving ? 1-.5*ease(.38,.92,landing) : Math.max(.5*g,ease(0,.87,approach));
+  // Main struts compress first. The nose wheel settles after the tail has lifted.
+  const impact = ease(0,.09,landing)*(1-ease(.09,.28,landing));
+  const settle = ease(.24,.34,landing)*(1-ease(.34,.54,landing));
+  const compression = 2.65*impact + 1.1*settle + .46*ease(.03,.17,launch)*(1-ease(.17,.31,launch));
+  const attitude = .16*flare + .22*rotation - .017*settle;
+  const ca = cos(attitude), sa = sin(attitude);
+  const roll = control * (bank + gust * .018 * sin(phase * 1.8));
+  // Follow the nose into a descent without crossing under the aircraft
+  // immediately before the flare.
+  const pitch = .54 - .32*g + control*(climb > 0 ? .88 : .25)*climb;
+  const taxi = arriving ? .3 + .9*g : departing ? 1.2*(1-ease(.23,.87,launch)) : 1.2*g + .3*flare;
+  const yaw = taxi + control*turn*.52;
+  const run = arriving ? -11*(1-landing)**3
+    : departing ? 10*ease(0,.53,launch)*(1-ease(.53,1,launch)) : -11*flare;
+  const centerX = 100 + run;
+  const centerY = 75 + 5*g;
   const cr = cos(roll), sr = sin(roll), cp = cos(pitch), sp = sin(pitch);
   const cy = cos(yaw), sy = sin(yaw);
   const zoom = 1 + .32*g*g - .2*abs(sr);
   const scene = [];
 
   function p(x,y,z) {
-    const r = x*cr + z*sr, up = z*cr - x*sr;
-    const along = y*cy - r*sy;
+    // Rotate around the main axle, keeping both tires on the ground at rotation.
+    const r = x*cr + z*sr, h = z*cr - x*sr + 15 - compression;
+    const up = h*ca + (y+5)*sa - 15;
+    const forward = (y+5)*ca - h*sa - 5;
+    const along = forward*cy - r*sy;
     const depth = along*cp - up*sp;
     const s = 440*zoom/(440+depth);
-    return [100 + s*(r*cy + y*sy), 75 + 5*g - s*(along*sp + up*cp), depth];
+    return [centerX + s*(r*cy + forward*sy), centerY - s*(along*sp + up*cp), depth];
   }
 
   ctx.save();
@@ -56,8 +88,8 @@ export function drawAirplane(canvas, { phase, bank, climb, grounded, shadow, tur
 
   if (shadow > 0) {
     ctx.save();
-    ctx.translate(100,103);
-    ctx.scale(1,.17);
+    ctx.translate(centerX,centerY + 18.5*cp*zoom + 12*(1-shadow));
+    ctx.scale(.83 + .17*g,.2 + .13*(1-g));
     const blur = ctx.createRadialGradient(0,0,0,0,0,63);
     blur.addColorStop(0,"rgba(9,19,36," + shadow*.76 + ")");
     blur.addColorStop(1,"rgba(9,19,36,0)");
@@ -87,7 +119,7 @@ export function drawAirplane(canvas, { phase, bank, climb, grounded, shadow, tur
           path([q(s,.12),q(s,.69)],null,"#62738973",.3);
         }
         // Ailerons oppose each other. Inboard flaps lower together.
-        const drop = 3.8*g, deflect = side*turn*air*2.8;
+        const drop = 4.8*flaps, deflect = side*turn*control*2.8;
         path([q(.14,.7),q(.54,.7),q(.54,1,-drop),q(.14,1,-drop)],
           shade(q(.32,.7),q(.32,1,-drop),"#788fa2","#dee4eb"),"#455e72");
         path([q(.54,.7),q(.92,.7),q(.92,1,deflect),q(.54,1,deflect)],
@@ -144,28 +176,48 @@ export function drawAirplane(canvas, { phase, bank, climb, grounded, shadow, tur
   hull([[-13,5,.4,.3],[-6,5,6.7,6],[6,5.4,7.8,9.4],[15,5,7.2,8.8],
     [24,5,6,4.7],[28,5,.2,.1]],true);
 
+  // Integrate angular speed to avoid a backward jump when the throttle changes.
+  const throttle = departing ? ease(0,.3,launch)
+    : arriving ? 1-ease(.03,.83,landing) : 1-g;
+  const previous = propellers.get(canvas);
+  const elapsed = previous ? Math.max(0,phase-previous.phase) : 0;
+  // Keep each step below half the spacing of three blades to avoid strobing backward.
+  const advance = Math.min(.97,elapsed*(.38 + 2.62*throttle));
+  const rotor = previous ? (previous.rotor+advance)%(2*PI) : phase*3;
+  propellers.set(canvas, { phase, rotor });
   layer(p(0,43,0), () => {
     const prop = (angle,r) => p(cos(angle)*r,43,sin(angle)*r);
     const disc = Array.from({length:40},(_,i)=>prop(PI*i/20,17));
+    ctx.save();
+    ctx.globalAlpha = .16+.84*throttle;
     path(disc,"#e5f5ff1e","#e5f5ff63",.6);
+    ctx.globalAlpha = 1-.55*throttle;
     for (let i=0; i<3; i++) {
-      const angle = phase*3 + i*2*PI/3;
+      const angle = rotor + i*2*PI/3;
       path([prop(angle,3),prop(angle-.2,14),prop(angle-.13,17),prop(angle+.04,16),prop(angle+.17,4)],
-        g>.92 ? "#243245db" : "#25355262");
+        "#243245db");
       path([prop(angle-.22,16),prop(angle+.1,16)],null,"#ffbb5ca3",1.3);
     }
+    ctx.restore();
   });
 
-  if (g > .12) {
+  if (gear > 0) {
     for (const [x,y] of [[-14,-5],[14,-5],[0,29]]) {
-      const foot = p(x,y,-5-10*g);
+      const angle = gear*PI/2;
+      const foot = p(x*(1-.46*cos(angle)),y-7*cos(angle),-5-10*sin(angle)+compression);
+      const tire = ease(0,.34,gear);
+      if (shadow > 0 && gear === 1) {
+        const floor = p(x,y,-15+compression);
+        const contact = x ? 1 : 1-ease(0,.1,attitude);
+        oval([floor[0],floor[1]+3.4],4,1.1,"rgba(12,17,28," + .55*shadow*contact + ")");
+      }
       layer(foot, () => {
         const leg = [p(x*.6,y,-2),foot];
-        path(leg,null,"#243245",2.2);
-        path(leg,null,"#b8c8ce",1);
-        oval(foot,2.5*g,3.55*g,"#101820");
-        oval(foot,1.5*g,2*g,"#526270");
-        oval(foot,.79*g,1.15*g,"#cdd7de");
+        path(leg,null,"#243245",2.2*tire);
+        path(leg,null,"#b8c8ce",tire);
+        oval(foot,2.5*tire,3.55*tire,"#101820");
+        oval(foot,1.5*tire,2*tire,"#526270");
+        oval(foot,.79*tire,1.15*tire,"#cdd7de");
       });
     }
   }
