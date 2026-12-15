@@ -1243,6 +1243,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const request=new AbortController();
     controller=request;
     data=grid=null;
+    setWindLayers([]);
     windStrata.clear(); flow=null; windColors.setLines([]);
     graphics?.clear();
     readout(); legend(); refresh();
@@ -1265,8 +1266,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
         load(context.key,nextWind.run,nextWind.end,request.signal).then(later=>{
           if (request.signal.aborted) return;
           Object.assign(fields,{nextWind:later,windEnd:nextWind.end,windSeconds:3*hour/1000});
-          showStyle();
-          if (layers.wind.evolve) { paintWind(); legend(); refresh(); }
+          updateWindScope();
+          if (layers.wind.evolve) { buildLayer('wind'); legend(); refresh(); }
         }).catch(()=>{});
       }
     } catch (error) {
