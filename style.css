@@ -1177,6 +1177,18 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
   position: absolute; left: 50%; top: 61%; pointer-events: none; transform: translate(-50%,-50%);
   width: min(310px,56%,42dvh); height: auto; max-height: 54%; object-fit: contain;
 }
+.flight-guide { display: none; }
+@media (pointer: fine) {
+  #volume-dialog[data-bird] .flight-guide {
+    display: grid; position: absolute; bottom: 10px; right: 10px; max-width: calc(100% - 20px);
+    pointer-events: none; user-select: none; padding: 6px 10px; border-radius: 5px;
+    background: #101921df; color: #edf7fb; font-size: 12px; line-height: 1.65;
+  }
+  .flight-guide b { color: var(--accent); }
+  @media (max-width: 960px) {
+    #volume-dialog[data-bird] .flight-guide { bottom: 48px; font-size: 11px; padding: 4px 7px; }
+  }
+}
 #volume-bird-status { display: block; margin-top: 4px; color: #98e2df; }
 #volume-bird-status:empty,
 #volume-dialog[data-bird] .volume-controls-note, .bird-touch { display: none; }
@@ -1204,7 +1216,9 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
     display: block; position: sticky; top: 0; z-index: 2; margin-bottom: 6px; width: 100%;
     min-height: 38px; color: var(--accent); background: #182f37; border-color: #437075;
   }
-  .flight-info { display: grid; gap: 7px; min-width: 120px; font-size: 13px; }
+  .flight-info { display: grid; gap: clamp(3px, 23dvh - 146px, 7px); min-width: 120px; font-size: 13px; }
+  .flight-pad-hint { grid-column: 1 / -1; font-size: 11px; line-height: 1.25; color: #b7d9e2; text-align: center; }
+  @media (max-width: 359px) { .flight-pad-hint { font-size: 10px; } }
   .flight-level { color: #a9bfcf; font-size: 11px; text-align: center; }
   #volume-flight-height { color: #f5fcff; font-variant-numeric: tabular-nums; font-size: 14px; }
   .flight-info button { min-height: 42px; padding: 0 10px; touch-action: manipulation; }
@@ -1236,6 +1250,6 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
     .flight-info { width: 100%; grid-template-columns: 1fr 1fr; gap: 4px; }
     .flight-level { grid-column: 1 / -1; }
     .flight-info button { padding: 0 3px; font-size: 12px; }
-    #volume-flight-pad { height: min(178px, 100% - 78px); }
+    #volume-flight-pad { height: min(178px, 100% - 96px); }
   }
 }

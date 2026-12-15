@@ -7,7 +7,7 @@
   <meta name="description" content="気象庁のMSMの3時間予報を、風・降水・雲・湿数の立体地図で見るツール。">
   <meta name="theme-color" content="#101318">
   <title>Weather Model 3D Viewer | Bousai Wx Lab</title>
-  <link rel="stylesheet" href="style.css?v=terrain-lines-1">
+  <link rel="stylesheet" href="style.css?v=flight-guide-1">
   <link rel="icon" href="bousai-wx-lab-icon.png" type="image/png">
   <meta name="referrer" content="no-referrer">
   <link rel="canonical" href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/">
@@ -47,6 +47,10 @@
         <div class="volume-site"><strong id="volume-location"></strong></div>
         <div id="volume-message" role="status" hidden></div>
         <div id="volume-scale"></div>
+        <div class="flight-guide" aria-hidden="true">
+          <span><b>マウス</b>　↑ 上昇　↓ 下降　← → 旋回　中央で直進</span>
+          <span><b>クリック</b>で速度変更　着地後は<b>ダブルクリック</b>で離陸</span>
+        </div>
         <div class="volume-credit"><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a><span id="volume-labels-credit" hidden> · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a></span></div>
       </div>
       <section class="flight-panel" aria-label="飛行操作">
@@ -54,6 +58,7 @@
           <div class="flight-level">対地高度 <strong id="volume-flight-height"></strong></div>
           <button id="volume-flight-action" type="button"></button>
           <button id="volume-flight-settings" type="button" aria-controls="volume-controls">表示設定</button>
+          <span class="flight-pad-hint">パッドで操縦・離すと直進</span>
         </div>
         <div id="volume-flight-pad" role="group" aria-label="操縦パッド。上で上昇、下で下降、左右で旋回。指を離すと直進します。">
           <span aria-hidden="true">上昇</span><span aria-hidden="true">下降</span>

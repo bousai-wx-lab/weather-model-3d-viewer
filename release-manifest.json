@@ -1,7 +1,7 @@
 {
   "tool_slug": "weather-model-3d-viewer",
   "generator": "Weather Model 3D Viewer release inventory",
-  "generated_at": "2026-12-15T09:31:39.206471+00:00",
+  "generated_at": "2026-12-15T09:43:54.225091+00:00",
   "files": [
     {
       "path": ".github/workflows/privacy-gate.yml",
@@ -89,8 +89,8 @@
     },
     {
       "path": "index.html",
-      "bytes": 21158,
-      "sha256": "cb8762c8185e02fc389cf822f708c1aaeac1e886cd6dcdfaed3537ff414d72aa",
+      "bytes": 21521,
+      "sha256": "552257e7e98d786d5460652a7e7b0efca2f271c4d68e7296856745386c7c6274",
       "mime_type": "text/html"
     },
     {
@@ -179,8 +179,8 @@
     },
     {
       "path": "style.css",
-      "bytes": 76413,
-      "sha256": "cd93d0de0d34b18c40de39c24979ea58f29fee9e22fd4ed47e74aa8471801876",
+      "bytes": 77168,
+      "sha256": "c880a03ad83134750904cfcce12552e75d4418dd531d0ca872053c073b942fc1",
       "mime_type": "text/css"
     },
     {
