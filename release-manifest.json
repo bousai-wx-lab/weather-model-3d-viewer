@@ -1,0 +1,313 @@
+{
+  "tool_slug": "weather-model-3d-viewer",
+  "generator": "Weather Model 3D Viewer release inventory",
+  "generated_at": "2026-12-15T06:38:11.214631+00:00",
+  "files": [
+    {
+      "path": ".github/workflows/privacy-gate.yml",
+      "bytes": 2355,
+      "sha256": "fc891d0be7ee9b637e66f6d4170c8d6ddecf75596e1deaa22e05464654c3eb50",
+      "mime_type": "application/yaml"
+    },
+    {
+      "path": ".nojekyll",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "mime_type": "application/octet-stream"
+    },
+    {
+      "path": "3d-japan-coast.json",
+      "bytes": 924054,
+      "sha256": "f4f99fc85a42d191ff9b1d88032250e7d34a20469161d485b89026a00c776bcb",
+      "mime_type": "application/json"
+    },
+    {
+      "path": "3d-prefecture-borders.json",
+      "bytes": 672939,
+      "sha256": "3e7bd69021bb2f04979d3567ffe0086549aae542dd5f4a628c7acd9c012bf277",
+      "mime_type": "application/json"
+    },
+    {
+      "path": "404.html",
+      "bytes": 547,
+      "sha256": "89aa29f09d944ab73ce1a8f9bb3a16786dc8eb3023773f17eb84015aec5b1bfc",
+      "mime_type": "text/html"
+    },
+    {
+      "path": "README.md",
+      "bytes": 2625,
+      "sha256": "38137c4a9658b562e43db2cc4273739592f510dc8c96bcfcbb63db60e4819fda",
+      "mime_type": "text/markdown"
+    },
+    {
+      "path": "archive.js",
+      "bytes": 65424,
+      "sha256": "87c52e24145ef5066636ba93fb43b94423f28ca2d0b76a1eb6d33dc185018a1e",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "basemap.js",
+      "bytes": 19130,
+      "sha256": "13f2744b2177342717b67c910a6c447a9953f7240fb027dfe30238e55dda1fa5",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "boundaries.json",
+      "bytes": 444876,
+      "sha256": "238dd7e5864867f927833ce26e7b72638c5c689855499b5faa74f0af8f65c18b",
+      "mime_type": "application/json"
+    },
+    {
+      "path": "bousai-wx-lab-icon.png",
+      "bytes": 24155,
+      "sha256": "0a1f67d818bfbc776bb4f3732ad06509bc8a84b206162f2f548b6ec029f67383",
+      "mime_type": "application/octet-stream"
+    },
+    {
+      "path": "forecast-3d.js",
+      "bytes": 3811,
+      "sha256": "92e558029d714161e0b74d645c8ced75b13be2cdb310b0cde8942e7ae01d3d62",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "forecast-models.js",
+      "bytes": 2757,
+      "sha256": "9714c69f61c29d8c74c8bfcfedd3b22a38c11f7a2ea8a814915e3fb74e4292bc",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "geography.js",
+      "bytes": 3069,
+      "sha256": "c93e2644ccfe0ac1770287e2131f5bf9a92292c73edc3d977301b54a858fb931",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "index-grid.js",
+      "bytes": 3501,
+      "sha256": "37f98259c9bf67ef229979f9b4fc3e654b768f04dfbb44f89ecc8ce5611e0010",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "index.html",
+      "bytes": 18075,
+      "sha256": "518d2a91a5cd13a25978564c212fc2eff0163868af8ffc11f289453da6ebf4db",
+      "mime_type": "text/html"
+    },
+    {
+      "path": "layers.js",
+      "bytes": 37083,
+      "sha256": "cffd7ee2cf91c3195f25f73cc499e61519f51abd2b7dbccb8a957cdc87d15a8d",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "om-codec/COPYING.txt",
+      "bytes": 18628,
+      "sha256": "f5b8e9562e013016893de4c42e59bfdbd6ef0a5a2cddf46a9a230697e9d5f9f2",
+      "mime_type": "text/plain"
+    },
+    {
+      "path": "om-codec/om_file_format.web.js",
+      "bytes": 12610,
+      "sha256": "65368d81284f0a7e9aca842add3f6c7c2d1be7de83f397999420ac0f7ba053ac",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "om-codec/om_file_format.web.wasm",
+      "bytes": 2107536,
+      "sha256": "652e69246d6aea8d0aa8fca1ee0ebc68f574bffb4727417385bc5ce0a2e5a8d1",
+      "mime_type": "application/wasm"
+    },
+    {
+      "path": "om-codec/reader.js",
+      "bytes": 38819,
+      "sha256": "ca0d232ca7a3256f3d1d75c9f7a7d3a0c0494c91d057c3bfe224480835e16b4e",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "om-codec/worker.js",
+      "bytes": 13040,
+      "sha256": "f38c60b83b2c5a92f0b344c53b3825723c087c7d8bb6792aad3d788e3a44ae31",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "overlays.js",
+      "bytes": 63267,
+      "sha256": "9e0b8c0b275a15e63c1ff104d8d25094ce42c2e431d6d9efd6ae284cf73dc804",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "profile-thermodynamics.js",
+      "bytes": 15508,
+      "sha256": "620a0ee4a93b2ec5f4aea4e5536c9c7d9d6fb552d9ee75b219f9de23658eae88",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "release-allowlist.json",
+      "bytes": 4144,
+      "sha256": "bb0b432c8dc7d582e59d209bf7723a2959faae8c760632b7f895ce8deff00753",
+      "mime_type": "application/json"
+    },
+    {
+      "path": "scripts/package_pages.py",
+      "bytes": 1973,
+      "sha256": "d83041a4d086a52996f306845e3815d695f63bb0cf7e43c243b63243d3782121",
+      "mime_type": "text/x-python"
+    },
+    {
+      "path": "scripts/privacy_gate.py",
+      "bytes": 30246,
+      "sha256": "5891dbb8e2438e9872667f195e9df91a78c82cdbca3c812778ea578a91ac84aa",
+      "mime_type": "text/x-python"
+    },
+    {
+      "path": "scripts/test-forecasts.mjs",
+      "bytes": 1637,
+      "sha256": "f38a36a3e36865472da581fd6046b04ba6caa769ebeb5b3b83a21da8ad88b544",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "scripts/test_privacy_gate.py",
+      "bytes": 2202,
+      "sha256": "68b912f74f7886daabe3222fb01bc6b46b63bb1f2142eb295bb740102500adf4",
+      "mime_type": "text/x-python"
+    },
+    {
+      "path": "section-geography.json",
+      "bytes": 444412,
+      "sha256": "4fa2cb427f5a75dbffaa5ecfd57bfd70cc609a9ebdc26d5aa032be98b70184c1",
+      "mime_type": "application/json"
+    },
+    {
+      "path": "style.css",
+      "bytes": 70304,
+      "sha256": "b7446280ba5d7fe1afd36f9d5f3ceb797833ce6a85cb9a1be1788abe61bdb414",
+      "mime_type": "text/css"
+    },
+    {
+      "path": "terrain.json",
+      "bytes": 506423,
+      "sha256": "8cf052923ed5a1401496c37ac3fa52063f735b80ed014f216b944e9e0f89b72f",
+      "mime_type": "application/json"
+    },
+    {
+      "path": "upper-snow.js",
+      "bytes": 4890,
+      "sha256": "10c354834d169f797537843bd1f690f0cee8d2591b47e7f8ae1e1d2b3ae59b6c",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "volume-buildings.js",
+      "bytes": 5875,
+      "sha256": "e637c9aeebf629b9a0b25feb13b4c447ed79d5b74f4a24b6a53dc30d7c3e14fd",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "volume-canvas.js",
+      "bytes": 5502,
+      "sha256": "ba7efa16b593ec26c9e7c9bd6c34ba49c076a6893df66621011540bd5bbdb97f",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "volume-cloud-cpu.js",
+      "bytes": 17645,
+      "sha256": "027150ab7ceae81de9fa099aee659fbf4eb6747b1d58faab346c43a5e4e579f1",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "volume-cloud-patterns.js",
+      "bytes": 19723,
+      "sha256": "3d991bc24fb47d63b956272297a70f59cc07635211c508573164c330a15373f6",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "volume-cloud-space.js",
+      "bytes": 6685,
+      "sha256": "c5504db7a8d2c9b8882dca3ec94b3f4cf53677a9b6c2971e2ed0d30d17cd0fe4",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "volume-cloud-worker.js",
+      "bytes": 1080,
+      "sha256": "44a1d68521a01bb073cf33aea66b6515c54335d3db7c17ce3bbe9da77b045887",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "volume-clouds.js",
+      "bytes": 60009,
+      "sha256": "246045f322f9aae17c6d26c543ca909347ead13f2b61c0d4be8a3613d388e7fd",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "volume-coast.js",
+      "bytes": 14086,
+      "sha256": "12934dd0c4d074f8f98fe214ae01d39ae9c63c7ccb0960613b856ef16274253b",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "volume-data.js",
+      "bytes": 15566,
+      "sha256": "e3706e91b087dfe41cc840e2d5b6a237473880a71dbdb1b4dd07fa0ede79ba65",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "volume-density.js",
+      "bytes": 15200,
+      "sha256": "f10ee5340354f4e1c8b14e1ddaa221b6e40af8f2704c29d2293efaced40b9300",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "volume-gpu.js",
+      "bytes": 4561,
+      "sha256": "764977f99200b499ab7a5349295480e459e6560fc15fdb8660f87f740dc1102a",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "volume-ground-cpu.js",
+      "bytes": 9254,
+      "sha256": "e8cbd4772ab4105e5c8d63ad453aa6be32330433ffc547b3e33b18d96ebec813",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "volume-ground.js",
+      "bytes": 13643,
+      "sha256": "e3364c460e83aded5c89080af38ec89a2990942f89e17dcd0304af80ea918fe4",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "volume-labels.js",
+      "bytes": 8898,
+      "sha256": "1a3ae5a9da18e4882bc38b55f71da250988ace7065fb5dd8627e08a6f98386f5",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "volume-ray.js",
+      "bytes": 10736,
+      "sha256": "7626c1298f8b4e492b7d1b2b26ddc5d6330de14681bd1bd61bcf427242464677",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "volume-render.js",
+      "bytes": 76335,
+      "sha256": "5da7b6cc9194006b93eeb5f2107f20dfbcc7cdfa861e900eeeeea1b295715098",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "volume-reprojection.js",
+      "bytes": 26028,
+      "sha256": "c5621cf27a23af55b072bcf6ac51181fff12dd985f9cb78510d1bfa3b6b51e51",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "volume-viewer.js",
+      "bytes": 57272,
+      "sha256": "fb02d815ae7482c8a2a78b2b5fab79d61c43f6af2f69483126070616ed34f9f0",
+      "mime_type": "text/javascript"
+    },
+    {
+      "path": "volume-wind-colors.js",
+      "bytes": 13359,
+      "sha256": "118dd9bb84e40fc13506d4f0e2c43f7d4350dd6f1a051b99b5ac62776db19c5c",
+      "mime_type": "text/javascript"
+    }
+  ]
+}

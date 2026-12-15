@@ -1,0 +1,69 @@
+name: Privacy gate and Pages
+on:
+  push:
+    branches: [main, 'release/**']
+  workflow_dispatch:
+    inputs:
+      reject_fixture:
+        description: Verify that an unlisted harmless file prevents deployment
+        type: boolean
+        default: false
+
+permissions: {}
+concurrency:
+  group: weather-model-3d-pages
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Add harmless rejected filename only for the negative check
+        if: inputs.reject_fixture
+        run: touch publication-block-fixture.txt
+      - name: Verify source, history, identity and data selection
+        run: |
+          if ! python3 -B scripts/privacy_gate.py >/dev/null 2>&1 ||
+             ! python3 -B scripts/test_privacy_gate.py >/dev/null 2>&1 ||
+             ! node scripts/test-forecasts.mjs >/dev/null 2>&1; then
+            echo 'Release verification blocked'
+            exit 1
+          fi
+          echo 'Release verification passed'
+      - name: Assemble and check the Pages archive
+        run: python3 -B scripts/package_pages.py "$RUNNER_TEMP/artifact.tar" "$GITHUB_SHA"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: pages-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/artifact.tar
+          if-no-files-found: error
+          retention-days: 1
+  deploy:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && !github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - name: Confirm this verified SHA is current main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')" = "$GITHUB_SHA"
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+        id: pages
+        with:
+          artifact_name: pages-${{ github.run_id }}-${{ github.run_attempt }}
