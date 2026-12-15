@@ -1,4 +1,6 @@
-import { drawBird } from './volume-bird.js?v=eagle-1';
+import { drawAirplane } from './volume-airplane.js?v=eagle-3';
+import { drawSkyHero } from './volume-sky-hero.js?v=eagle-3';
+import { drawBird } from './volume-bird.js?v=eagle-3';
 import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=cloud-profiles-v22';
 import { canvasGraphics } from './volume-canvas.js?v=near-wind-v33';
 import { createPlaceLabels } from './volume-labels.js?v=volume-map-layers';
@@ -1054,7 +1056,13 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     else wheelMotion=null;
   }
   const birdButton=get('bird'), birdModel=get('bird-model'), birdStatus=get('bird-status');
-  const birdSpeed=get('bird-speed');
+  const birdSpeed=get('bird-speed'), avatar=get('avatar');
+  const models={eagle:drawBird,airplane:drawAirplane,hero:drawSkyHero};
+  avatar.onchange=()=>{
+    if (!bird) return;
+    bird.last=0;
+    refresh();
+  };
   const mapLabel=canvas.getAttribute('aria-label');
   let bird=null;
   function birdState(state) {
@@ -1073,17 +1081,17 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     stopWheel();
     pointers.clear(); grab=gesture=null;
     birdButton.setAttribute('aria-pressed',String(active));
-    birdButton.textContent=active ? '飛行を終了' : '鳥になって飛ぶ';
+    birdButton.textContent=active ? '飛行を終了' : '飛行モード';
     birdModel.hidden=birdStatus.hidden=get('bird-help').hidden=!active;
     birdSpeed.hidden=!active;
-    canvas.setAttribute('aria-label',active ? 'ワシの飛行。上で上昇、下で下降、左右で旋回。着地後はダブルクリックかダブルタップで離陸。Escで終了。' : mapLabel);
+    canvas.setAttribute('aria-label',active ? '飛行モード。上で上昇、下で下降、左右で旋回。着地後はダブルクリックかダブルタップで離陸。Escで終了。' : mapLabel);
     if (active) {
       const high=view.mode==='eye' ? 20000 : 1500;
       useCameraPosition();
       view.lens=initialView.lens;
       view.pitch=.17;
       setEyeHeight(clamp(eyeHeight(),12,high));
-      bird={phase:0,turn:0,bank:0,climb:0,x:0,y:0,fold:0,boost:0,gust:0,wind:0,sampleIn:0,gear:2,speed:0,
+      bird={phase:0,effort:0,turn:0,bank:0,climb:0,x:0,y:0,fold:0,boost:0,gust:0,wind:0,sampleIn:0,gear:2,speed:0,
         touch:matchMedia('(pointer: coarse)').matches};
       birdSpeed.textContent='2速';
       birdState('ready');
@@ -1122,9 +1130,12 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     }
     if (bird.state==='landed') return;
     const r=canvas.getBoundingClientRect();
-    const axis=t=>Math.sign(t)*clamp((Math.abs(t)-.1)/.9,0,1)**1.3;
-    bird.x=axis(2*(e.clientX-r.left)/r.width-1);
-    bird.y=axis(1-2*(e.clientY-r.top)/r.height);
+    // A circular dead zone preserves the bearing even close to the axes.
+    const x=2*(e.clientX-r.left)/r.width-1, y=1-2*(e.clientY-r.top)/r.height;
+    const radius=Math.hypot(x,y);
+    const strength=clamp((radius-.08)/.92,0,1)**1.12;
+    bird.x=radius ? x/radius*strength : 0;
+    bird.y=radius ? y/radius*strength : 0;
     if (bird.state!=='flying') birdState('flying');
   }
   canvas.addEventListener('pointerup',e=>{
@@ -1152,11 +1163,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   function flyStep(dt) {
     const smooth=1-Math.exp(-dt*6);
     bird.turn+=(bird.x-bird.turn)*smooth;
-    bird.bank+=(bird.turn*.68-bird.bank)*smooth;
+    bird.bank+=(bird.turn*1.04-bird.bank)*smooth;
     bird.climb+=((bird.boost>0 ? 1 : bird.y)-bird.climb)*smooth;
     bird.boost=Math.max(0,bird.boost-dt);
     view.yaw-=bird.turn*1.12*dt;
-    view.pitch+=(.17-.54*bird.climb-view.pitch)*smooth;
     // Hold altitude over descending terrain. Test the entire flight path
     // against both the elevation sample and the triangles drawn on screen.
     // First gear is a bird's glide (18 m/s). The higher gears follow the
@@ -1165,6 +1175,11 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     bird.speed+=(target-bird.speed)*smooth;
     const vertical=bird.gear===1 ? 12 :
       (25+.66*eyeHeight())*(bird.gear===3 ? 1.8 : 1);
+    // Look along the same bearing and vertical scale as the flight path.
+    // Retain a little foreground at level flight for visual orientation.
+    const slope=Math.atan2(vertical*bird.climb*view.exaggeration,Math.max(.018,bird.speed)*1000);
+    const aim=.12*(1-Math.abs(bird.climb))-clamp(slope,-1.26,1.26);
+    view.pitch+=(aim-view.pitch)*smooth;
     let altitude=view.focusHeight;
     const steps=Math.max(1,Math.ceil(dt*60),Math.ceil(bird.speed*dt/Math.max(.005,grid.step/6)));
     const step=dt/steps;
@@ -1218,7 +1233,11 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
         view.pitch=.17+(bird.landPitch-.17)*(1-bird.fold)**2;
         cameraReadoutPending=redraw=true;
       }
-      bird.phase+=dt*(10+3*Math.max(0,bird.climb));
+      // Ramp up to sustained power strokes even in a gentle climb. Release
+      // the effort gradually as the bird levels out, without resetting phase.
+      const power=bird.boost ? 1 : clamp(bird.climb*5,0,1);
+      bird.effort+=(power-bird.effort)*(1-Math.exp(-dt*(power>bird.effort ? 13 : 5)));
+      bird.phase+=dt*(10+bird.effort*(6.5+2.8*Math.max(0,bird.climb)));
       bird.sampleIn-=dt;
       if (bird.sampleIn<=0) { bird.wind=wingWind(); bird.sampleIn=.15; }
       bird.gust+=(bird.wind-bird.gust)*(1-Math.exp(-dt*3));
@@ -1227,8 +1246,9 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const phase=bird.phase;
     const arc=phase*.093+.65*Math.sin(phase*.021);
     const beats=clamp((Math.cos(arc-2.8)-.52)*3,0,1);
-    const lift=bird.boost ? 1 : clamp(.035+.64*beats+.78*bird.climb,0,1);
-    drawBird(birdModel,{phase,bank:bird.bank,turn:bird.turn,climb:bird.climb,
+    const glide=clamp(.02+.64*beats+Math.min(0,bird.climb),0,1);
+    const lift=bird.boost ? 1 : glide+(1-glide)*bird.effort;
+    models[avatar.value](birdModel,{phase,bank:bird.bank,turn:bird.turn,climb:bird.climb,
       grounded:bird.fold,shadow:clamp((12-eyeHeight())/10,0,1),
       lift,gust:bird.gust});
     return flying || (landed && bird.fold<1);

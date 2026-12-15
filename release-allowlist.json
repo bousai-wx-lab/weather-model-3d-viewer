@@ -35,6 +35,7 @@
     "style.css",
     "terrain.json",
     "upper-snow.js",
+    "volume-airplane.js",
     "volume-bird.js",
     "volume-buildings.js",
     "volume-canvas.js",
@@ -53,6 +54,7 @@
     "volume-ray.js",
     "volume-render.js",
     "volume-reprojection.js",
+    "volume-sky-hero.js",
     "volume-viewer.js",
     "volume-wind-colors.js"
   ],
@@ -75,7 +77,8 @@
     "www.jma.go.jp",
     "www.naturalearthdata.com",
     "www.openmaptiles.org",
-    "www.openstreetmap.org"
+    "www.openstreetmap.org",
+    "x.com"
   ],
   "allowed_browser_api_fragments": {},
   "allowed_binary_assets": [
@@ -136,6 +139,7 @@
     "style.css",
     "terrain.json",
     "upper-snow.js",
+    "volume-airplane.js",
     "volume-bird.js",
     "volume-buildings.js",
     "volume-canvas.js",
@@ -154,6 +158,7 @@
     "volume-ray.js",
     "volume-render.js",
     "volume-reprojection.js",
+    "volume-sky-hero.js",
     "volume-viewer.js",
     "volume-wind-colors.js"
   ]

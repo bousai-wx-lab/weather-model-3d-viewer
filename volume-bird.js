@@ -6,19 +6,22 @@ export function drawBird(canvas, { phase, bank, climb, grounded, lift, shadow, t
   const ctx = canvas.getContext("2d");
   const { sin, cos, PI, hypot, abs } = Math;
   const g = grounded, air = 1 - g, wind = air * gust;
-  const pitch = air * climb * 0.17 + 0.35 * g;
-  const roll = air * bank;
-  const yaw = turn * air * 0.22 + g * 1.33;
-  const tilt = 0.65 - g * 0.45;
-  const flap = sin(phase) * lift;
-  const zoom = 1 + 0.83 * g * g - air * 0.20 * abs(bank);
-  const center = 75 + g * 4 + air * flap * (2 + 8*abs(bank));
+  const dive = Math.max(0,-climb)*air, rise = Math.max(0,climb)*air;
+  const pitch = 0.53*rise - 1.1*dive - .18*sin(PI*dive) + 0.35*g;
+  const roll = air*bank;
+  const yaw = turn*air*(.47 + .2*dive) + g*1.33;
+  const tilt = .59 - .15*dive - .39*g;
+  const flap = lift*sin(phase);
+  const zoom = 1 + 0.83*g*g - air*(.17*abs(bank)+.045*lift);
+  const center = 75 + g*4 + air*(flap*(2.4+4*abs(bank)) - 2*cos(phase)*lift);
   const cp = cos(pitch), sp = sin(pitch), cr = cos(roll), sr = sin(roll);
   const cy = cos(yaw), sy = sin(yaw), ct = cos(tilt), st = sin(tilt);
 
+  // Bank about the spine first. The head and tail keep pointing along the
+  // flight path even when the bird pulls up in the middle of a turn.
   function project(x, y, z) {
-    const h = y*sp + z*cp, f = y*cp - z*sp;
-    const r = x*cr + h*sr, up = h*cr - x*sr;
+    const r = x*cr + z*sr, normal = z*cr - x*sr;
+    const up = y*sp + normal*cp, f = y*cp - normal*sp;
     const depth = f*cy - r*sy;
     const scale = zoom * 420 / (420 + depth*ct - up*st);
     return [100 + scale*(r*cy + f*sy), center - scale*(depth*st + up*ct)];
@@ -71,6 +74,19 @@ export function drawBird(canvas, { phase, bank, climb, grounded, lift, shadow, t
     curve(at(0.79,bend*.8+width*.45), at(0.32,bend+width*.9), at(0.08,width*.22));
     finish("#ffe5bd25");
     line("#f1d4aa26", 0.22);
+    if (finger) {
+      // Narrow shafts and uneven vanes on the separated primary feathers.
+      begin(at(.12,0));
+      curve(at(.35,bend),at(.78,bend*.5),at(.96,0));
+      line("#d4baa246",.24);
+      ctx.beginPath();
+      for (let i=0;i<10;i++) {
+        const f=.38+.048*i, arc=bend*2.15*f*(1-f);
+        ctx.moveTo(...at(f,arc));
+        ctx.lineTo(...at(f+.08,arc+width*(.56-.32*f)));
+      }
+      line("#16121a4a",.19);
+    }
   }
 
   if (shadow > 0) {
@@ -114,26 +130,28 @@ export function drawBird(canvas, { phase, bank, climb, grounded, lift, shadow, t
   }
 
   function wing(side) {
-    const arm = 0.12 + 0.46 * flap;
-    const wrist = -0.18 + 0.67 * lift * sin(phase-0.72);
+    const recovery = lift*Math.max(0,cos(phase));
+    const arm = .1 + .66*flap + .14*recovery - .12*dive;
+    const wrist = -.16 + .91*lift*sin(phase-.63) - .13*recovery;
     const ca = cos(arm), sa = sin(arm), cw = cos(wrist), sw = sin(wrist);
     const surge = wind * (sin(phase*1.6+side) + 0.52*sin(phase*3.23-side*2));
     function point(span, chord, height = 0) {
       const inner = Math.min(span, 42), outer = span - inner;
-      const reach = inner*ca + outer*cw;
+      const sweep = .22*dive + .19*recovery;
+      const reach = inner*ca + outer*cw*(1-.48*sweep);
       const rise = inner*sa + outer*sw + outer*outer*(0.0029 + 0.0014*surge);
       const fold = 6 + 4*sin(span*PI/57);
       const far = side < 0 ? g : 0;
       return project(side * (air*reach + g*fold),
-        air*(chord + outer*0.1*flap) + g*(10 - span*(0.4-0.075*far) + chord*0.065),
+        air*(chord + outer*.17*flap - (outer+inner*.17)*sweep) + g*(10 - span*(0.4-0.075*far) + chord*0.065),
         air*(height + rise + 0.096*chord) + g*(0.25*chord + height*0.65 + 1.7 - 5.2*far));
     }
-    const down = side*roll > 0;
+    const down = side*roll + .5*flap > .18;
     const flight = gradient(point(30,4,3),point(30,-22),"#211619","#4e3932","#29232a","#191a24");
     const hand = gradient(point(42,3,4),point(83,2),"#644533","#3a2928","#28252c","#101420");
     const coverts = gradient(point(26,9,5),point(26,-12),"#39241b","#85593a","#58392a","#2a1d1c");
     const mantle = gradient(point(25,17,6),point(25,-4,3),
-      "#cf9c61",down?"#65412a":"#825132","#553324","#35231e");
+      "#af8355",down?"#493124":"#68452d","#493023","#2a1e1b");
     const flutter = i => wind*(0.84*sin(phase*3.65 + i*1.4 + side) + 0.52*sin(phase*5.2 - i*2.7));
     // The trailing edge fans aft from the elbow, then opens into the hand.
     for (let i=0; i<13; i++) {
@@ -181,101 +199,161 @@ export function drawBird(canvas, { phase, bank, climb, grounded, lift, shadow, t
     begin(point(6,8,5));
     curve(point(19,13,6), point(25,10,7), point(36,16,6));
     curve(point(45,20,5), point(56,16,3), point(63,14,2));
-    line("#ffdaa696",0.65);
+    line("#ffdda871",.48);
+    // Broken rows of small scapular feathers soften the shoulder edge.
+    for (let j=0;j<2;j++) {
+      ctx.beginPath();
+      for (let k=0;k<27;k++) {
+        const x=6+k*1.67+j*.8, y=8+.124*x-j*2.2+1.3*sin(x*.19)+.52*sin(k*13.7);
+        ctx.moveTo(...point(x,y,5.4));
+        ctx.quadraticCurveTo(...point(x+.1,y-2,5.3),...point(x+1+x*.026,y-3.8,5));
+      }
+      line(j ? "#1a101757" : "#e8bd8859",.4);
+    }
   }
   wing(-1);
   if (g < .3) wing(1);
-  const tail = (x, y, z=0) => project(x, y, -1 + g*4.5 + air*climb*2.5 + z);
+  const tail = (x, y, z=0) => project(x, y, -1 + g*4.5 + rise*1.6 + dive*4 + z);
   const ivory = gradient(tail(0,-10), tail(0,-34), "#3d3230","#aab2bd","#fffdf5","#dde7ed");
   for (let i=5; i>=0; i--) for (const side of [-1,1]) {
     const x = side*(i+.5);
-    const spread = 2.6 + 0.35*abs(turn)*air - 1.5*g;
+    const spread = 2.45 + .5*abs(turn)*air - 1.35*g + .32*rise - .85*dive;
     const curl = wind*0.85*sin(phase*3.4 + x*.65);
     feather(tail(x*.66,-9), tail(x*spread + turn*air*3,-35 + i*i*.21,curl - g*x*.37),
       2.75, side*.53, ivory);
   }
 
-  // Tapered torso with scapular feathers blending into the wing roots.
-  const shoulder = project(0,12,4), rump = project(0,-17,0);
-  const dx = rump[0]-shoulder[0], dy = rump[1]-shoulder[1];
-  const scale = zoom/hypot(dx,dy);
-  const body = (x,t) => [shoulder[0]+t*dx+x*dy*scale, shoulder[1]+t*dy-x*dx*scale];
-  begin(body(0,-.18));
-  curve(body(-11,-.24),body(-12,.37),body(-5.3,.94));
-  curve(body(-3.5,1.15),body(3.5,1.15),body(5.3,.94));
-  curve(body(11,.56),body(13,-.12),body(0,-.18));
-  finish(gradient(body(-10,0),body(10,0),"#19161c","#714932","#93623e","#472e23","#170f14"));
-  const scapula = gradient(body(0,.17),body(0,1),"#281717","#69442e","#482c23","#211c21");
-  for (let i=3; i>=0; i--) {
-    for (const side of (i ? [-1,1] : [1])) {
-      const x = i*side;
-      feather(body(x*2.1,0), body(x*1.63,1.09-.038*i), 3.8-i*.23, -side*1.2, scapula);
-      feather(body(x*.88,-.08),body(x*2.5,.7-i*.053),3.3,side*.67,scapula);
+  // Project the torso as a solid even when the flight axis points almost
+  // straight away from the viewer and the neck overlaps the back.
+  function plumage(x,y,z,a,b,c,colors) {
+    const [cx,cy]=project(x,y,z);
+    let xx=0,xy=0,yy=0;
+    for (const [u,v] of [project(x+a,y,z),project(x,y+b,z),project(x,y,z+c)]) {
+      xx+=(u-cx)**2; xy+=(u-cx)*(v-cy); yy+=(v-cy)**2;
+    }
+    const d=hypot(xx-yy,2*xy), long=Math.sqrt((xx+yy+d)/2), short=Math.sqrt(Math.max(0,(xx+yy-d)/2));
+    const theta=.5*Math.atan2(2*xy,xx-yy);
+    ctx.save();
+    ctx.translate(cx,cy);
+    ctx.rotate(theta);
+    ctx.scale(long,short);
+    const light=ctx.createRadialGradient(-.4*sin(theta)-.21*cos(theta),-.4*cos(theta)+.21*sin(theta),0,0,0,1);
+    colors.forEach((color,i)=>light.addColorStop(i/(colors.length-1),color));
+    ctx.beginPath();
+    ctx.arc(0,0,1,0,2*PI);
+    ctx.fillStyle=light;
+    ctx.fill();
+    ctx.restore();
+  }
+  const body=(x,t)=>project(x,12-29*t,4*(1-t));
+  plumage(0,0,0,9.5,18.4,8.6,["#886347","#60422f","#3e2a21","#1c1619"]);
+  const back=gradient(body(-8,.11),body(9,.74),"#332420","#76543a","#342321","#221c1e");
+  for (let j=0;j<3;j++) {
+    for (let i=-5;i<=5;i++) {
+      const x=i*1.49, y=11-7.8*j-.06*x*x;
+      const z=8.5*Math.sqrt(Math.max(.12,1-(x/10)**2-(y/20)**2));
+      const tip=project(x*(j===2 ? .77 : 1.06),y-12+.9*sin(i*27+j),z-.22*j*j);
+      feather(project(x*.83,y,z),tip,2.1,.21*i,back);
     }
   }
-
-  // The eagle holds its gaze steadier than its wings as it banks.
-  const [hx,hy] = project(1.15*air,20-7.5*g,6.4+8*g);
-  const gaze = 0.075*g + air*(0.31*roll - .45 + .05*sin(phase*.44));
-  const size = zoom*(.92 + .1*g);
-  const ctg = cos(gaze)*size, stg = sin(gaze)*size;
-  const head = (x,y) => [hx + x*ctg - y*stg, hy + x*stg + y*ctg];
-  const bill = 0.58 + g*.42 + air*(turn*.17 + .08*sin(phase*.38));
-  const face = (x,y) => head(5+(x-5)*bill,y);
-  begin(head(-7.2,2.8));
-  curve(head(-7.4,-5),head(-3.2,-7.5),head(3,-6.4));
-  curve(head(5,-6.3),head(5.7,-4),head(8,-3.8));
-  ctx.lineTo(...head(7,3));
-  curve(head(6.7,6),body(9,-.1),body(7,.17));
-  for (let i=3; i>-4; i--) {
-    ctx.lineTo(...body(i*2.3,.17-.008*i*i));
-    ctx.lineTo(...body(i*2.3-1.15,.31-.01*i*i+.04*sin(i*2)));
+  const look=air*turn;
+  const neckY=19.6+2*rise-7.1*g;
+  const neckZ=5+4*rise-13.2*dive+9.4*g;
+  const [hx,hy]=project(look*4.5,neckY,neckZ);
+  // A rear view shows the nape, not a fixed profile. Short feathers wrap
+  // around the crown and the collar follows the moving neck.
+  const hood=["#fffef1","#faf9f1","#f3f3ed","#e5e5e3","#abb9c2"];
+  plumage(0,13.7-3*g,neckZ*.71,6.95,8.3,6.5,hood);
+  // On a steep dive the hooked tip peeks out beneath the brow.
+  const billStart=project(look*4.5,neckY+3,neckZ-2);
+  const billTip=project(look*7.5,neckY+11,neckZ-4.5);
+  if (dive>.26 || abs(look)>.35) {
+    ctx.save();
+    ctx.globalAlpha=Math.min(1,Math.max((dive-.26)*2.5,(abs(look)-.35)*1.4));
+    feather(billStart,billTip,2.15,-look*.75,gradient(billStart,billTip,"#884420","#ffd05a","#e3911c"));
+    ctx.restore();
   }
-  curve(body(-8,-.06),head(-7.8,5),head(-7.2,2.8));
-  finish(gradient(head(-2,-5),body(0,.27),"#fffce7","#fff","#dfe7ea","#a4aeb9"), "#4538338a");
-  begin(head(-7.2,2.8));
-  curve(head(-7.4,-5),head(-3.2,-7.5),head(3,-6.4));
-  curve(head(5,-6.3),head(5.7,-4),head(8,-3.8));
-  ctx.lineTo(...head(7,2.4));
-  ctx.lineTo(...head(2.2,5.2));
-  curve(head(0,6.6),head(-3,5.8),head(-7.2,3));
-  finish(gradient(head(-2,-6),head(-2,6),"#fffce7","#fff","#edf1f3","#f2f5f6"));
-  for (let i=-2; i<=2; i++) {
-    begin(head(i*2.2,1.1));
-    ctx.quadraticCurveTo(...head(i*2.75,5),...body(i*2.8, .22-.02*i*i));
-    ctx.quadraticCurveTo(...head(i*2.15,6),...head(i*2.2+.15,1.1));
-    finish(i%2 ? "#6e819343" : "#ffffffab");
+  plumage(look*4.5,neckY,neckZ,6.35,7.2,6,hood);
+  const white=gradient([hx-6,hy-4],[hx+6,hy+2],"#b3b8bc","#fffef2","#f6f6f0","#9eaab8");
+  for (let i=-7;i<=7;i++) {
+    const x=i*.83;
+    const crown=project(x*.83+look*4.5,neckY+1.9,neckZ+5.2-.086*x*x);
+    const point=project(x*1.22,6.7+.082*x*x+1.1*sin(4*i),8.9-.07*x*x+4*g-10*dive);
+    const w=.76+.26*sin(i*1.3);
+    begin([crown[0]-w,crown[1]]);
+    ctx.quadraticCurveTo((crown[0]+point[0])*.5-w*2,(crown[1]+point[1])*.5,...point);
+    ctx.quadraticCurveTo((crown[0]+point[0])*.5+w*1.6,(crown[1]+point[1])*.5,crown[0]+w,crown[1]);
+    finish(white,"#d2d5d625",.14);
+    begin(crown);
+    ctx.quadraticCurveTo((crown[0]+point[0])*.5-.04*i,(crown[1]+point[1])*.5,...point);
+    line(i%2 ? "#7775724a" : "#fffffdc9",.28);
   }
-  begin(face(5,-2.8));
-  curve(face(11,-4.5),face(15,-2.4),face(13,3.6));
-  curve(face(12.7,1.7),face(11.9,1.1),face(9.3,1.5));
-  ctx.lineTo(...face(4.7,2.9));
-  ctx.lineTo(...face(6,.5));
-  finish(gradient(face(7,-3),face(7,3),"#ffec8b","#ffbb1c","#d7790b","#ffce48"), "#533519",.34);
-  begin(face(4.4,1.6));
-  ctx.quadraticCurveTo(...face(10,-.4),...face(12,.9));
-  line("#6e3c1d",.51);
-  begin(face(7.3,-1));
-  ctx.lineTo(...face(8.6,-1.7));
-  line("#854618",.69);
-  function iris(x,y,r,color) {
-    ctx.beginPath();
-    ctx.ellipse(...head(x,y), r*size,r*size,0,0,2*PI);
-    finish(color);
+  if (g>.24) {
+    // In the landing turn the bill emerges gradually from behind the crown.
+    ctx.save();
+    ctx.globalAlpha=Math.min(1,(g-.24)/.48);
+    const gaze = 0.075*g;
+    const size = zoom*(.92 + .1*g);
+    const ctg = cos(gaze)*size, stg = sin(gaze)*size;
+    const head = (x,y) => [hx + x*ctg - y*stg, hy + x*stg + y*ctg];
+    const bill = .36 + .64*g;
+    const face = (x,y) => head(5+(x-5)*bill,y);
+    begin(head(-7.2,2.8));
+    curve(head(-7.4,-5),head(-3.2,-7.5),head(3,-6.4));
+    curve(head(5,-6.3),head(5.7,-4),head(8,-3.8));
+    ctx.lineTo(...head(7,3));
+    curve(head(6.7,6),body(9,-.1),body(7,.17));
+    for (let i=3; i>-4; i--) {
+      ctx.lineTo(...body(i*2.3,.17-.008*i*i));
+      ctx.lineTo(...body(i*2.3-1.15,.31-.01*i*i+.04*sin(i*2)));
+    }
+    curve(body(-8,-.06),head(-7.8,5),head(-7.2,2.8));
+    finish(gradient(head(-2,-5),body(0,.27),"#fffce7","#fff","#dfe7ea","#a4aeb9"), "#4538338a");
+    begin(head(-7.2,2.8));
+    curve(head(-7.4,-5),head(-3.2,-7.5),head(3,-6.4));
+    curve(head(5,-6.3),head(5.7,-4),head(8,-3.8));
+    ctx.lineTo(...head(7,2.4));
+    ctx.lineTo(...head(2.2,5.2));
+    curve(head(0,6.6),head(-3,5.8),head(-7.2,3));
+    finish(gradient(head(-2,-6),head(-2,6),"#fffce7","#fff","#edf1f3","#f2f5f6"));
+    for (let i=-2; i<=2; i++) {
+      begin(head(i*2.2,1.1));
+      ctx.quadraticCurveTo(...head(i*2.75,5),...body(i*2.8, .22-.02*i*i));
+      ctx.quadraticCurveTo(...head(i*2.15,6),...head(i*2.2+.15,1.1));
+      finish(i%2 ? "#6e819343" : "#ffffffab");
+    }
+    begin(face(5,-2.8));
+    curve(face(11,-4.5),face(15,-2.4),face(13,3.6));
+    curve(face(12.7,1.7),face(11.9,1.1),face(9.3,1.5));
+    ctx.lineTo(...face(4.7,2.9));
+    ctx.lineTo(...face(6,.5));
+    finish(gradient(face(7,-3),face(7,3),"#ffec8b","#ffbb1c","#d7790b","#ffce48"), "#533519",.34);
+    begin(face(4.4,1.6));
+    ctx.quadraticCurveTo(...face(10,-.4),...face(12,.9));
+    line("#6e3c1d",.51);
+    begin(face(7.3,-1));
+    ctx.lineTo(...face(8.6,-1.7));
+    line("#854618",.69);
+    function iris(x,y,r,color) {
+      ctx.beginPath();
+      ctx.ellipse(...head(x,y), r*size,r*size,0,0,2*PI);
+      finish(color);
+    }
+    const eye = 2.8 + (1-bill)*4.2;
+    iris(eye,-1.3,1.56,"#40352b");
+    iris(eye,-1.25,1.16,"#efb43b");
+    iris(eye+.25,-1.25,.79,"#171313");
+    iris(eye+.62,-1.64,.3,"#fff");
+    begin(head(eye-4,-3.65));
+    ctx.lineTo(...head(6.5,-1.5));
+    ctx.lineTo(...head(6.4,-3.5));
+    ctx.lineTo(...head(eye-2,-4.3));
+    finish("#fffdf0");
+    begin(head(eye-3.4,-2.95));
+    ctx.lineTo(...head(6.4,-1.32));
+    line("#352921",.64);
+    ctx.restore();
   }
-  const eye = 2.8 + (1-bill)*4.2;
-  iris(eye,-1.3,1.56,"#40352b");
-  iris(eye,-1.25,1.16,"#efb43b");
-  iris(eye+.25,-1.25,.79,"#171313");
-  iris(eye+.62,-1.64,.3,"#fff");
-  begin(head(eye-4,-3.65));
-  ctx.lineTo(...head(6.5,-1.5));
-  ctx.lineTo(...head(6.4,-3.5));
-  ctx.lineTo(...head(eye-2,-4.3));
-  finish("#fffdf0");
-  begin(head(eye-3.4,-2.95));
-  ctx.lineTo(...head(6.4,-1.32));
-  line("#352921",.64);
   if (g >= .3) wing(1);
   ctx.restore();
 }

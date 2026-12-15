@@ -7,30 +7,37 @@
   <meta name="description" content="気象庁のMSMの3時間予報を、風・降水・雲・湿数の立体地図で見るツール。">
   <meta name="theme-color" content="#101318">
   <title>Weather Model 3D Viewer | Bousai Wx Lab</title>
-  <link rel="stylesheet" href="style.css?v=eagle-1">
+  <link rel="stylesheet" href="style.css?v=eagle-3">
   <link rel="icon" href="bousai-wx-lab-icon.png" type="image/png">
   <meta name="referrer" content="no-referrer">
   <link rel="canonical" href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/">
-  <script type="module" src="forecast-3d.js?v=eagle-2"></script>
+  <script type="module" src="forecast-3d.js?v=eagle-3"></script>
 </head>
 <body>
   <dialog open id="volume-dialog" aria-labelledby="volume-title">
     <header class="volume-head">
       <div class="tool-brand">
         <a href="https://bousai-wx-lab.com/" rel="noreferrer" aria-label="気象予報士パパの防災ラボのトップページ">
-          <img class="mark" src="bousai-wx-lab-icon.png" alt="" width="26" height="26">
+          <img class="mark" src="bousai-wx-lab-icon.png" alt="" width="40" height="40">
         </a>
-        <span>Weather Model 3D Viewer</span><span class="brand">Bousai Wx Lab</span>
+        <h2 id="volume-title">Weather Model 3D Viewer</h2><span class="brand">Bousai Wx Lab</span>
       </div>
-      <h2 id="volume-title">3D Viewer</h2>
-      <button type="button" id="volume-bird" aria-pressed="false" aria-controls="volume-canvas" disabled>鳥になって飛ぶ</button>
-      <span id="volume-bird-speed" aria-live="polite" hidden></span>
+      <div class="volume-flight-control">
+        <button type="button" id="volume-bird" aria-pressed="false" aria-controls="volume-canvas" disabled>飛行モード</button>
+        <select id="volume-avatar" aria-label="飛行モードのアイコン" title="飛行アイコンを選択">
+          <option value="eagle">ワシ</option>
+          <option value="airplane">飛行機</option>
+          <option value="hero">ヒーロー</option>
+        </select>
+        <span id="volume-bird-speed" aria-live="polite" hidden></span>
+      </div>
       <strong id="volume-model" aria-live="polite"></strong>
       <button id="volume-retry" type="button" aria-describedby="volume-graphics-info" hidden>WebGLを再試行</button>
       <span class="tool-forecast-label">初期値 <time id="volume-init"></time></span>
       <label class="tool-forecast-label">対象日時（JST） <select id="volume-time" disabled></select></label>
       <strong id="volume-ft" aria-live="polite"></strong>
-      <button id="volume-refresh" type="button">一覧を更新</button><p id="volume-catalog" role="status">直近7日間のデータを確認中…</p>
+      <p id="volume-catalog" role="status" hidden></p>
+      <a id="volume-x" href="https://x.com/bousai_wx_lab" target="_blank" rel="noopener noreferrer" aria-label="Bousai Wx Labの公式Xを新しいタブで開く" title="Bousai Wx Lab 公式X"><span aria-hidden="true">𝕏</span></a>
     </header>
     <div class="volume-body" inert>
       <div class="volume-stage">
@@ -150,8 +157,8 @@
         </details>
         <details><summary>操作・データの読み方</summary>
           <p>ホイールで視線に沿って前進・後退します。上空では大きく進み、地面に近づくほどゆっくり進みます。「真下」での下降は、ひと刻みで地表からの高さの約2割、最大25 kmが目安です。地面をドラッグすると、地表からの高さを保ちながら、つかんだ地点が指やポインターに付いてきます。空をドラッグすると同じ対地高度で移動します。Shift＋ドラッグで見回せます。タッチは1本指で移動、2本指で拡大・縮小します。矢印キーまたはW・A・S・Dでも移動できます。地面をダブルクリックすると、その地点の同じ対地高度へ移動します。</p>
-          <p>「鳥になって飛ぶ」では、地図の上側で上昇、下側で下降、左右で旋回します。中央に戻すか指を離すと直進します。飛行中はクリックかタップで2速、3速、1速の順に切り替わります。1速はワシの滑空をイメージした速さで、2速と3速は高度に応じて速く進みます。地形に着地すると停止し、ダブルクリックまたはダブルタップで離陸します。「飛行を終了」かEscで通常の地図操作に戻ります。</p>
-          <p>ワシの動きは演出です。羽先の揺れには飛行位置のMSMの水平風を使い、モデルの地上10 mより低い場所では10 mの風を使います。高さは視点の位置です。</p>
+          <p>「飛行モード」ではワシ・飛行機・ヒーローを選べます。地図の上側で上昇、下側で下降、左右で旋回します。中央に戻すか指を離すと直進します。飛行中はクリックかタップで2速、3速、1速の順に切り替わります。1速はワシの滑空をイメージした速さで、2速と3速は高度に応じて速く進みます。地形に着地すると停止し、ダブルクリックまたはダブルタップで離陸します。「飛行を終了」かEscで通常の地図操作に戻ります。</p>
+          <p>飛行アイコンの動きは演出です。羽先の揺れには飛行位置のMSMの水平風を使い、モデルの地上10 mより低い場所では10 mの風を使います。高さは視点の位置です。</p>
           <p>「全域」でモデル全体を真上から見渡せます。「北↑」で北を上にし、「初期視点」で最初の位置に戻ります。タッチ画面では「＋」「−」やピンチで拡大・縮小できます。</p>
           <p>全層では、地上10 mと上空の各気圧面・層間から粒を出します。上空では粒の位置と経過時間に応じて東西風・南北風・鉛直風を補間します。3時間後の対象日時が選べる場合は、次の初期値のFT3までの風の変化も追えます。風が強い区間ほど粒は速く進みます。</p>
           <p>初期表示は風速の5色で、先端の丸印はオフです。風速・鉛直風速・高度・気圧から色分けを選び、2色、3色、5色、7色のグラデーションを切り替えられます。「色と値をカスタマイズ」で各色と基準値を調整できます。</p>

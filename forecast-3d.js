@@ -1,4 +1,4 @@
-import { createVolumeViewer } from './volume-viewer.js?v=eagle-2';
+import { createVolumeViewer } from './volume-viewer.js?v=eagle-3';
 import { msmFT3Catalog, loadMSMFT3, msmFT3Phase, msmFT3Clouds } from './archive.js?v=msm-ft3-1';
 import { municipalityAt, loadAmedasStations } from './geography.js?v=1';
 
@@ -6,7 +6,7 @@ const panel = document.querySelector('#volume-dialog');
 const body = panel.querySelector('.volume-body');
 const time = panel.querySelector('#volume-time');
 const status = panel.querySelector('#volume-catalog');
-const refresh = panel.querySelector('#volume-refresh');
+let updating = false;
 const jst = new Intl.DateTimeFormat('ja-JP', {
   timeZone: 'Asia/Tokyo', year: 'numeric', month: 'numeric', day: 'numeric',
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -29,7 +29,7 @@ function geographicNames() {
   });
 }
 
-function selectSlot(force = false) {
+function selectSlot() {
   const slot = byTime.get(time.value);
   body.inert = !slot;
   if (!slot) {
@@ -39,7 +39,7 @@ function selectSlot(force = false) {
   }
   const nextTime = new Date(Date.parse(slot.end) + interval).toISOString().slice(0, 16) + 'Z';
   const nextWind = byTime.get(nextTime);
-  if (!force && selectedRun === slot.run && adjacentRun === nextWind?.run) return;
+  if (selectedRun === slot.run && adjacentRun === nextWind?.run) return;
   selectedRun = slot.run;
   adjacentRun = nextWind?.run;
   viewer.select({ ...slot, nextWind, key: 'msm', label: 'MSM', geometry, formatTime,
@@ -55,13 +55,13 @@ function showSlots(slots, complete) {
   time.replaceChildren(...sorted.map(({ end }) => new Option(formatTime(end), end)));
   if (byTime.has(previous)) time.value = previous;
   time.disabled = !sorted.length;
+  if (sorted.length) status.hidden = true;
   selectSlot();
 }
 
-async function update(force = false) {
-  if (refresh.disabled) return;
-  refresh.disabled = true;
-  status.textContent = 'MSMのFT3を確認中…';
+async function update() {
+  if (updating) return;
+  updating = true;
   try {
     geometry ??= await json('boundaries.json');
     viewer ??= createVolumeViewer(panel,
@@ -70,19 +70,18 @@ async function update(force = false) {
       municipalityAt, geographicNames, loadAmedasStations);
     const { slots, errors } = await msmFT3Catalog(Date.now(), slots => showSlots(slots, false));
     showSlots(slots, true);
-    if (force && slots.length && panel.querySelector('#volume-message').textContent) selectSlot(true);
-    status.textContent = slots.length
-      ? '直近7日間 · ' + slots.length + '回' + (errors ? ' · 一部の回を確認できません' : '')
-      : errors ? '配信元に接続できませんでした。時間をおいて一覧を更新してください。'
-        : '直近7日間に地上と上層がそろったFT3がありません。';
+    status.hidden = slots.length > 0;
+    if (!slots.length) status.textContent = errors
+      ? '配信元に接続できませんでした。時間をおいて再読み込みしてください。'
+      : '直近7日間に地上と上層がそろったFT3がありません。';
   } catch {
-    status.textContent = 'データの確認に失敗しました。時間をおいて一覧を更新してください。';
+    status.hidden = false;
+    status.textContent = 'データの確認に失敗しました。時間をおいて再読み込みしてください。';
   } finally {
-    refresh.disabled = false;
+    updating = false;
   }
 }
 
 time.addEventListener('change', () => selectSlot());
-refresh.addEventListener('click', () => update(true));
 void update();
 setInterval(() => { if (!document.hidden) void update(); }, 10 * 60000);
