@@ -1270,3 +1270,18 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
     #volume-flight-pad { height: min(178px, 100% - 96px); }
   }
 }
+
+/* The consent choices leave room for the map below. */
+#analytics-settings { font-size: .78rem; min-height: 30px; white-space: nowrap; padding: 3px 8px; }
+#analytics-consent {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+  gap: 8px 16px; padding: 8px 12px; border-bottom: 1px solid #354654;
+  background: #17222b; color: #e3edf3; font-size: .8rem; line-height: 1.55;
+}
+#analytics-consent p { margin: 0; flex: 1 1 360px; }
+#analytics-consent a { color: #9de4df; }
+.analytics-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.analytics-actions button { min-height: 34px; padding: 3px 10px; font-size: inherit; }
+@media (max-width: 650px) {
+  .analytics-actions button, #analytics-settings { min-height: 36px; }
+}

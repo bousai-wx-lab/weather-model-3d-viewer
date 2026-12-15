@@ -3,15 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://cyberjapandata.gsi.go.jp https://cyberjapandata2.gsi.go.jp https://maps.gsi.go.jp https://mreversegeocoder.gsi.go.jp https://openmeteo.s3.amazonaws.com https://tiles.openfreemap.org https://www.jma.go.jp/bosai/amedas/const/amedastable.json; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.googletagmanager.com; worker-src 'self'; style-src 'self'; img-src 'self' https://*.google-analytics.com; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://cyberjapandata.gsi.go.jp https://cyberjapandata2.gsi.go.jp https://maps.gsi.go.jp https://mreversegeocoder.gsi.go.jp https://openmeteo.s3.amazonaws.com https://tiles.openfreemap.org https://www.jma.go.jp/bosai/amedas/const/amedastable.json; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="description" content="気象庁のMSMの3時間予報を、風・降水・雲・湿数の立体地図で見るツール。">
   <meta name="theme-color" content="#101318">
   <title>Weather Model 3D Viewer | Bousai Wx Lab</title>
-  <link rel="stylesheet" href="style.css?v=steering-1">
+  <link rel="stylesheet" href="style.css?v=analytics-1">
   <link rel="icon" href="bousai-wx-lab-icon.png" type="image/png">
   <meta name="referrer" content="no-referrer">
   <link rel="canonical" href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/">
   <script type="module" src="forecast-3d.js?v=steering-1"></script>
+  <script type="module" src="analytics-consent.js?v=1"></script>
 </head>
 <body>
   <dialog open id="volume-dialog" aria-labelledby="volume-title">
@@ -38,7 +39,15 @@
       <strong id="volume-ft" aria-live="polite"></strong>
       <p id="volume-catalog" role="status" hidden></p>
       <a id="volume-x" href="https://x.com/bousai_wx_lab" target="_blank" rel="noopener noreferrer" aria-label="Bousai Wx Labの公式Xを新しいタブで開く" title="Bousai Wx Lab 公式X"><span aria-hidden="true">𝕏</span></a>
+      <button id="analytics-settings" type="button" aria-controls="analytics-consent" aria-expanded="false" hidden>解析設定</button>
     </header>
+    <section id="analytics-consent" aria-label="アクセス解析の設定" hidden>
+      <p>許可した場合、Google Analytics がクッキーを使って閲覧を計測します。飛行操作や地点は計測しません。<a href="https://policies.google.com/technologies/partner-sites?hl=ja" target="_blank" rel="noopener noreferrer">Googleによるデータの利用</a></p>
+      <div class="analytics-actions">
+        <button id="analytics-decline" type="button">許可しない</button>
+        <button id="analytics-accept" type="button">許可する</button>
+      </div>
+    </section>
     <div class="volume-body" inert>
       <div class="volume-stage">
         <canvas id="volume-canvas" tabindex="0" aria-label="気象の立体地図。ホイールで前後に進み、ドラッグで移動、Shift＋ドラッグで見回せます。"></canvas>
@@ -199,6 +208,7 @@
           <p>気象庁メソモデル（MSM）の地上と上層16面を、Open-Meteoの加工した<a href="https://registry.opendata.aws/open-meteo/">公開格子データ</a>（<a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>）から取得し、Viewerで補間・描画しています。直近7日間の初期値のうち、地上と上層のFT3がそろった回を表示します。</p>
           <p>表示はモデル予報と推定です。警報・注意報や避難情報は<a href="https://www.jma.go.jp/bosai/">気象庁の防災情報</a>や自治体で確認してください。</p>
           <p>予報・地図の取得先に通信元のIPアドレスと要求URLが伝わります。地名の照会には表示中の地図座標を使います。</p>
+          <p>アクセス解析を許可すると、Google Analytics にこのツールの固定URL・タイトルと、ブラウザーや端末に関する標準の閲覧情報が送信されます。ユーザー・イベント単位のデータの保持期間は2か月です。ヘッダーの「解析設定」からいつでも選択を変更できます。</p>
         </details>
         <small class="volume-controls-note">ホイールで前進・後退 · ドラッグで移動 · Shift＋ドラッグで見回し</small>
       </aside>

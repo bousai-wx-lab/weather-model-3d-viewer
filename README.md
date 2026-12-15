@@ -8,6 +8,6 @@
 
 予報格子は [Open-MeteoのAWS公開データ](https://registry.opendata.aws/open-meteo/)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja)）をブラウザーで取得し、Viewerで切り出し・補間・描画します。一覧は起動時、手動更新時、画面表示中は10分おきに確認します。地表・海岸線・県境・行政地名に国土地理院、海岸線の広域表示にNatural Earth、施設名と建物にOpenFreeMap・OpenMapTiles・OpenStreetMap、アメダス位置に気象庁の公開データを使用します。OMデコーダーのライセンスは [om-codec/COPYING.txt](om-codec/COPYING.txt) に含めています。
 
-現在地の自動取得やアクセス解析はありません。外部データ取得先へ通信元IPアドレス、要求URL、地名照会に使う表示中の地図座標が伝わります。表示はモデル予報・推定の参考資料です。警報や避難判断には[気象庁の防災情報](https://www.jma.go.jp/bosai/)と自治体の情報を確認してください。
+現在地は自動取得しません。アクセス解析を許可した場合のみ、Google Analytics 4でページ閲覧を計測します。解析の選択は画面上部の「解析設定」から変更できます。外部データ取得先へ通信元IPアドレス、要求URL、地名照会に使う表示中の地図座標が伝わります。表示はモデル予報・推定の参考資料です。警報や避難判断には[気象庁の防災情報](https://www.jma.go.jp/bosai/)と自治体の情報を確認してください。
 
 開発時はリポジトリ内で `python3 -m http.server 8000` を実行します。公開処理はソースと全Gitオブジェクトを検査し、専用の許可一覧にある資産だけをGitHub Pagesへ送ります。

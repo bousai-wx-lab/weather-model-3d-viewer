@@ -8,6 +8,7 @@
     "3d-prefecture-borders.json",
     "404.html",
     "README.md",
+    "analytics-consent.js",
     "archive.js",
     "basemap.js",
     "boundaries.json",
@@ -79,7 +80,36 @@
     "www.openstreetmap.org",
     "x.com"
   ],
-  "allowed_browser_api_fragments": {},
+  "allowed_browser_api_fragments": {
+    "analytics-consent.js": {
+      "localStorage": [
+        "window.localStorage.getItem(CHOICE_KEY)",
+        "window.localStorage.setItem(CHOICE_KEY, choice)"
+      ],
+      "document.cookie": [
+        "document.cookie = `${name}=; Max-Age=0; Path=${COOKIE_PATH}; SameSite=Lax; Secure`",
+        "document.cookie = `${name}=; Max-Age=0; Path=${COOKIE_PATH}; Domain=${COOKIE_DOMAIN}; SameSite=Lax; Secure`"
+      ],
+      "external_url": [
+        "https://www.googletagmanager.com/gtag/js?id="
+      ]
+    },
+    "index.html": {
+      "external_url": [
+        "https://www.googletagmanager.com",
+        "https://*.google-analytics.com",
+        "https://policies.google.com/technologies/partner-sites?hl=ja"
+      ]
+    },
+    "release-allowlist.json": {
+      "external_url": [
+        "https://*.google-analytics.com",
+        "https://policies.google.com/technologies/partner-sites?hl=ja",
+        "https://www.googletagmanager.com",
+        "https://www.googletagmanager.com/gtag/js?id="
+      ]
+    }
+  },
   "allowed_binary_assets": [
     {
       "path": "bousai-wx-lab-icon.png",
@@ -117,6 +147,7 @@
     "3d-japan-coast.json",
     "3d-prefecture-borders.json",
     "404.html",
+    "analytics-consent.js",
     "archive.js",
     "basemap.js",
     "boundaries.json",
