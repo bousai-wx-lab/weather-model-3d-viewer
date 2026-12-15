@@ -11,7 +11,7 @@ const jst = new Intl.DateTimeFormat('ja-JP', {
   timeZone: 'Asia/Tokyo', year: 'numeric', month: 'numeric', day: 'numeric',
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
-const formatTime = value => jst.format(Date.parse(value));
+const formatTime = value => jst.format(new Date(value));
 const interval = 3 * 3600000;
 let viewer, geometry, sectionNames, selectedRun, adjacentRun;
 let byTime = new Map();

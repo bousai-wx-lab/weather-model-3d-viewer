@@ -65,8 +65,8 @@
     },
     {
       "path": "forecast-3d.js",
-      "bytes": 3811,
-      "sha256": "92e558029d714161e0b74d645c8ced75b13be2cdb310b0cde8942e7ae01d3d62",
+      "bytes": 3809,
+      "sha256": "a037ca0b650d1c94fe529e79d70da1475d81bc49f70aea8db17b493b9da71147",
       "mime_type": "text/javascript"
     },
     {
@@ -89,8 +89,8 @@
     },
     {
       "path": "index.html",
-      "bytes": 18075,
-      "sha256": "518d2a91a5cd13a25978564c212fc2eff0163868af8ffc11f289453da6ebf4db",
+      "bytes": 18142,
+      "sha256": "a41704e352be56ab40f28333f88c98e9f28c25b02bd439458b46ca5e13c4c3de",
       "mime_type": "text/html"
     },
     {
