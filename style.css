@@ -1196,7 +1196,12 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
     pointer-events: none; user-select: none; padding: 6px 10px; border-radius: 5px;
     background: #101921df; color: #edf7fb; font-size: 12px; line-height: 1.65;
   }
-  .flight-guide b { color: var(--accent); }
+  .flight-guide { grid-template-columns: auto auto auto; column-gap: 1em; }
+  .flight-guide b { color: var(--accent); white-space: nowrap; }
+  .flight-guide .flight-directions { grid-column: 2 / -1; }
+  .flight-guide .flight-launch { display: none; grid-column: 1 / -1; }
+  #volume-dialog[data-bird="landed"] .flight-guide > :not(.flight-launch) { display: none; }
+  #volume-dialog[data-bird="landed"] .flight-launch { display: block; }
   @media (max-width: 960px) {
     #volume-dialog[data-bird] .flight-guide { bottom: 48px; font-size: 11px; padding: 4px 7px; }
   }
