@@ -15,7 +15,7 @@ function sampleLevel(pressure, height, temperature, humidity, u, v, omega) {
   return { pressure, height, temperature, humidity, wet: humidity === 100 && Number.isFinite(temperature) ? 0 : Math.max(0, temperature - dewPoint(temperature, humidity)), u, v, w };
 }
 
-export function columnAt(fields, point) {
+export function columnAt(fields, point, cell=cellIndex(fields.surfaceGrid,point)?.index) {
   const { surfaceGrid, upperGrid, ground, air, heightFactor, elevation, levels } = fields;
   const s = gridSample(surfaceGrid, point);
   const a = gridSample(upperGrid, point);
@@ -38,7 +38,6 @@ export function columnAt(fields, point) {
     missingHeight=false;
     profile.push(level);
   }
-  const cell = cellIndex(surfaceGrid, point)?.index;
   const rain = ground.precipitation?.[cell];
   return { profile, rain, height, groundPhase: fields.groundPhase?.[cell], top: profile.at(-1).height };
 }
@@ -126,11 +125,17 @@ export function volumeGrid(fields, lon, lat, radius, ny=33) {
   const nx = ny+2;
   const step = radius * 2 / (ny - 1);
   const kx = kmLongitude(lat);
-  const rows = Array.from({ length: nx * ny }, (_, i) => {
-    const x = (i % nx - (nx - 1) / 2) * step, y = (Math.floor(i / nx) - (ny - 1) / 2) * step;
-    const point = [lon + x / kx, lat + y / KM_LAT];
-    return { x, y, column: columnAt(fields, point) };
-  });
+  // Only the isosurfaces need profiles at the grid nodes. Wind samples
+  // the native field directly and rain uses positions between the nodes.
+  let rows;
+  function column(x,y) {
+    return columnAt(fields,[lon+x/kx,lat+y/KM_LAT]);
+  }
+  function rainColumn(x,y) {
+    const point=[lon+x/kx,lat+y/KM_LAT];
+    const cell=cellIndex(fields.surfaceGrid,point)?.index;
+    return fields.ground.precipitation?.[cell]>0 ? columnAt(fields,point,cell) : null;
+  }
   const now=windField(fields,lon,lat,kx);
   const future=fields.nextWind && windField(fields.nextWind,lon,lat,kx);
   function inside(x,y) { return Math.abs(x)<=step*(nx-1)/2 && Math.abs(y)<=radius; }
@@ -154,7 +159,13 @@ export function volumeGrid(fields, lon, lat, radius, ny=33) {
     return {u:first.u+(last.u-first.u)*f,v:first.v+(last.v-first.v)*f,z:first.z+(last.z-first.z)*f,
       pressure:first.pressure+(last.pressure-first.pressure)*f};
   }
-  return { rows, nx, ny, step, lon, lat, kx, column:(x,y)=>columnAt(fields,[lon+x/kx,lat+y/KM_LAT]),
+  return { nx, ny, step, lon, lat, kx, column, rainColumn,
+    get rows() {
+      return rows ??= Array.from({length:nx*ny},(_,i)=>{
+        const x=(i%nx-(nx-1)/2)*step, y=(Math.floor(i/nx)-(ny-1)/2)*step;
+        return {x,y,column:column(x,y)};
+      });
+    },
     windBounds:[(fields.upperGrid[0]-lon)*kx,(fields.upperGrid[1]-lat)*KM_LAT,
       (fields.upperGrid[0]+fields.upperGrid[2]*(fields.upperGrid[4]-1)-lon)*kx,
       (fields.upperGrid[1]+fields.upperGrid[3]*(fields.upperGrid[5]-1)-lat)*KM_LAT],

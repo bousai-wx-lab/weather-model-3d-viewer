@@ -81,6 +81,12 @@
     "x.com"
   ],
   "allowed_browser_api_fragments": {
+    "volume-viewer.js": {
+      "localStorage": [
+        "window.localStorage.getItem(qualityKey)",
+        "window.localStorage.setItem(qualityKey,quality)"
+      ]
+    },
     "analytics-consent.js": {
       "localStorage": [
         "window.localStorage.getItem(CHOICE_KEY)",

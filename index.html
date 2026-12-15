@@ -7,11 +7,11 @@
   <meta name="description" content="気象庁のMSMの3時間予報を、風・降水・雲・湿数の立体地図で見るツール。">
   <meta name="theme-color" content="#101318">
   <title>Weather Model 3D Viewer | Bousai Wx Lab</title>
-  <link rel="stylesheet" href="style.css?v=analytics-1">
+  <link rel="stylesheet" href="style.css?v=flight-quality-1">
   <link rel="icon" href="bousai-wx-lab-icon.png" type="image/png">
   <meta name="referrer" content="no-referrer">
   <link rel="canonical" href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/">
-  <script type="module" src="forecast-3d.js?v=steering-1"></script>
+  <script type="module" src="forecast-3d.js?v=flight-quality-1"></script>
   <script type="module" src="analytics-consent.js?v=2"></script>
 </head>
 <body>
@@ -84,6 +84,11 @@
       <aside class="volume-controls" id="volume-controls" aria-label="3D表示の設定">
         <button id="volume-flight-back" type="button">操縦に戻る</button>
         <div id="volume-graphics-info" role="status" hidden></div>
+        <div class="flight-quality" id="volume-quality" role="radiogroup" aria-labelledby="volume-quality-label">
+          <span id="volume-quality-label">飛行画質</span>
+          <label><input type="radio" name="flight-quality" value="light">軽量</label>
+          <label><input type="radio" name="flight-quality" value="high">高画質</label>
+        </div>
         <section class="volume-control-section" aria-labelledby="volume-view-heading">
           <h3 id="volume-view-heading">視点</h3>
           <div id="volume-bird-help" hidden>

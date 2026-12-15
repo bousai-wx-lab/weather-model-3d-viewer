@@ -1,6 +1,6 @@
 // Software rendering uses one camera and one resolution for every pose.
 import { clamp } from './volume-data.js?v=camera-height';
-import { drawCanvasWeather } from './volume-render.js?v=flight-smooth-1';
+import { drawCanvasWeather } from './volume-render.js?v=flight-quality-1';
 import { camera, paintMesh } from './volume-ground-cpu.js?v=cloud-steady-v15';
 import { paintClouds } from './volume-cloud-cpu.js?v=cloud-profiles-v22';
 
@@ -70,15 +70,15 @@ export function canvasGraphics(canvas) {
     }
     groundCtx.putImageData(scene.image,0,0);
   }
-  function drawClouds(view,style,overview,pose) {
+  function drawClouds(view,style,overview,pose,light) {
     const {width,height}=scene;
-    if (!cloud || cloud.width!==width || cloud.height!==height) {
+    if (!cloud || cloud.width!==width || cloud.height!==height || cloud.light!==light) {
       // Fixed pixel budget for the continuous volume. Terrain, contours,
       // weather marks and labels render at the actual viewport dimensions.
-      const scale=Math.min(1,Math.sqrt(112000/(width*height)));
+      const scale=Math.min(1,Math.sqrt(112000/(width*height)))*(light ? .7 : 1);
       clouds.width=Math.max(1,Math.round(width*scale));
       clouds.height=Math.max(1,Math.round(height*scale));
-      cloud={width,height,image:cloudCtx.createImageData(clouds.width,clouds.height)};
+      cloud={width,height,light,image:cloudCtx.createImageData(clouds.width,clouds.height)};
     }
     const key=[pose,terrainRevision,style.opacity,style.density,style.range].join('/');
     if (cloud.key!==key || cloud.field!==overview) {
@@ -89,7 +89,7 @@ export function canvasGraphics(canvas) {
     }
     ctx.drawImage(clouds,0,0,width,height);
   }
-  function render(view,grid,layers,clock,bands,overview) {
+  function render(view,grid,layers,clock,bands,overview,flightPhoto,flight,light=false) {
     const w=Math.max(1,canvas.clientWidth), h=Math.max(1,canvas.clientHeight);
     if (surface.width!==w || surface.height!==h) {
       surface.width=w; surface.height=h;
@@ -104,7 +104,7 @@ export function canvasGraphics(canvas) {
     if (scene?.key!==key) drawGround(view,bands,layers,w,h,key);
     ctx.drawImage(ground,0,0);
     if (layers.clouds.on && layers.clouds.opacity>0 && overview?.volumeTop>0)
-      drawClouds(view,layers.clouds,overview,pose);
+      drawClouds(view,layers.clouds,overview,pose,light);
     const projection=scene.projection;
     function project(band,x,y,z) {
       if (band.inner && Math.abs(x)<band.inner[0] && Math.abs(y)<band.inner[1]) return null;

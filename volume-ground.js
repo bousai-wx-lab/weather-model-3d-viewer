@@ -183,8 +183,8 @@ export async function visitTiles(tiles,signal,visit,concurrency=4) {
   }
   await Promise.all(Array.from({length:Math.min(tiles.length,concurrency)},next));
 }
-export async function fetchTile(url,signal) {
-  const response=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',
+export async function fetchTile(url,signal,priority='auto') {
+  const response=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',priority,
     signal:AbortSignal.any([signal,AbortSignal.timeout(10000)])});
   if (!response.ok) throw new Error('タイル未提供');
   return response;
@@ -203,14 +203,45 @@ async function rasterBlob(url,signal) {
   }
 }
 
+// drawRasterTile rounds the edges of each strip. All higher-resolution
+// descendants redrawn over this tile lie inside the same geographic box.
+function tileRect(map,tile) {
+  const [left,top]=map.pixel([tile.west,tile.north]);
+  const [right,bottom]=map.pixel([tile.east,tile.south]);
+  const x=Math.max(0,Math.floor(left)),y=Math.max(0,Math.floor(top));
+  const width=Math.min(map.width,Math.ceil(right))-x;
+  const height=Math.min(map.height,Math.ceil(bottom))-y;
+  if (width>0 && height>0) return {x,y,width,height};
+}
+
 // Keep original decoded tiles, so repeated camera moves never resample a
-// resampled image. A 128-tile cache holds at most 32 MiB of RGBA pixels.
+// resampled image. Reserve at most 1 MiB separately for the flight path so
+// speculative requests never evict tiles from the 32 MiB display cache.
 export function createGroundImagery() {
   const cache=new Map();
+  const ahead=new Map();
+  let preview;
   // Reserve space for the current near and middle fields. Regional tiles
   // finishing last must not evict the originals under the camera.
   const protectedKeys=new Set();
-  function beginFrame() { protectedKeys.clear(); }
+  function cancelPrefetch() {
+    preview?.abort();
+    preview=null;
+  }
+  function beginFrame() {
+    cancelPrefetch();
+    protectedKeys.clear();
+  }
+  function remember(key,entry) {
+    cache.set(key,entry);
+    if (cache.size>128) {
+      for (const oldest of cache.keys()) {
+        if (protectedKeys.has(oldest)) continue;
+        cache.get(oldest).image.close(); cache.delete(oldest);
+        break;
+      }
+    }
+  }
   function find(key) {
     const entry=cache.get(key);
     if (entry) { cache.delete(key); cache.set(key,entry); }
@@ -220,6 +251,31 @@ export function createGroundImagery() {
     beginFrame();
     for (const {image} of cache.values()) image.close();
     cache.clear();
+    for (const {image} of ahead.values()) image.close();
+    ahead.clear();
+  }
+  async function prefetch(map,style,signal) {
+    if (style!=='aerial' || signal.aborted) return;
+    preview?.abort();
+    preview=new AbortController();
+    const stop=AbortSignal.any([signal,preview.signal]);
+    const source=RASTER_STYLES.aerial,prefix=source.path+'/';
+    const z=clamp(Math.floor(map.zoom),source.min,source.max);
+    const tiles=visibleTiles(map,z).filter(tile=>!protectedKeys.has(prefix+tile.key)
+      && !cache.has(prefix+tile.key)).slice(0,4);
+    const wanted=new Set(tiles.map(tile=>prefix+tile.key));
+    for (const [key,{image}] of ahead) {
+      if (!wanted.has(key)) { image.close(); ahead.delete(key); }
+    }
+    await visitTiles(tiles,stop,async tile=>{
+      const key=prefix+tile.key;
+      if (ahead.has(key) || cache.has(key) || protectedKeys.has(key)) return;
+      const blob=await (await fetchTile(RASTER_ROOT+key+'.'+source.format,stop,'low')).blob();
+      if (stop.aborted) return;
+      const image=await createImageBitmap(blob);
+      if (stop.aborted || cache.has(key) || image.width!==256 || image.height!==256) image.close();
+      else ahead.set(key,{image,source:tile});
+    },1);
   }
   async function paint(map,style,ctx,signal,changed) {
     let source=RASTER_STYLES[style];
@@ -231,6 +287,13 @@ export function createGroundImagery() {
     for (const tile of tiles) {
       if (protectedKeys.size>=108) break;
       protectedKeys.add(prefix+tile.key);
+    }
+    for (const tile of tiles) {
+      const key=prefix+tile.key,entry=ahead.get(key);
+      if (!entry) continue;
+      ahead.delete(key);
+      if (cache.has(key)) entry.image.close();
+      else remember(key,entry);
     }
     const details=new Map();
     // A sharp tile fetched for the previous near field can still cover part
@@ -293,24 +356,17 @@ export function createGroundImagery() {
         if (entry) image.close();
         else {
           entry={image,source:tile};
-          cache.set(key,entry);
-          if (cache.size>128) {
-            for (const oldest of cache.keys()) {
-              if (protectedKeys.has(oldest)) continue;
-              cache.get(oldest).image.close(); cache.delete(oldest);
-              break;
-            }
-          }
+          remember(key,entry);
         }
       }
       drawRasterTile(ctx,map,{...tile,...entry});
       drawDetails(tile);
       received=true;
-      changed();
+      changed(tileRect(map,tile));
     });
     return received;
   }
-  return {beginFrame,paint,clear};
+  return {beginFrame,paint,prefetch,cancelPrefetch,clear};
 }
 
 // Reuse the decoded samples of overlapping tiles synchronously. Keep only

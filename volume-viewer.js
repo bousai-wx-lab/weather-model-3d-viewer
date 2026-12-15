@@ -3,13 +3,13 @@ import { drawSkyHero } from './volume-sky-hero.js?v=flight-4';
 import { drawBird } from './volume-bird.js?v=stable-eagle-1';
 import { oceanGrid } from './volume-cloud-patterns.js?v=cloud-profiles-v22';
 import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=flight-smooth-1';
-import { canvasGraphics } from './volume-canvas.js?v=flight-smooth-1';
-import { createPlaceLabels } from './volume-labels.js?v=flight-smooth-1';
-import { groundLineOpacity,createGroundLineOverlay,createGroundImagery,groundMap,loadElevation,pressureOverlay } from './volume-ground.js?v=flight-smooth-1';
+import { canvasGraphics } from './volume-canvas.js?v=flight-quality-1';
+import { createPlaceLabels } from './volume-labels.js?v=flight-quality-1';
+import { groundLineOpacity,createGroundLineOverlay,createGroundImagery,groundMap,loadElevation,pressureOverlay } from './volume-ground.js?v=flight-quality-1';
 import { createVolumeCoast } from './volume-coast.js?v=3d-japan-coast';
 import { elementScale, gridSample } from './layers.js?v=gsm-native-times';
-import { atHeight, cameraPosition, clamp, columnAt, groundIntersection, KM_LAT, kmLongitude, sunDirection, volumeGrid } from './volume-data.js?v=wind-trails-v26';
-import { amedasGeometry, baseImage, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=flight-smooth-1';
+import { atHeight, cameraPosition, clamp, columnAt, groundIntersection, KM_LAT, kmLongitude, sunDirection, volumeGrid } from './volume-data.js?v=flight-quality-1';
+import { amedasGeometry, baseImage, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=flight-quality-1';
 import { createWindColors, horizontalThreshold, tipDefaults, windStride } from './volume-wind-colors.js?v=wind-vertical-v29';
 
 const phases = elementScale('precipitation_phase');
@@ -50,6 +50,20 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   let pressureStep=Number(pressureInterval.defaultValue), pressureLineColor;
   const canvas = get('canvas'), time = get('time'), editor = get('edit');
   const phone=matchMedia('(pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 520px) and (orientation: landscape)');
+  const qualityKey='weather-model-3d-viewer.flight-quality';
+  const qualityControl=get('quality');
+  let quality,bird=null;
+  try { quality=window.localStorage.getItem(qualityKey); } catch { /* Storage may be disabled. */ }
+  if (quality!=='high' && quality!=='light') quality=phone.matches ? 'light' : 'high';
+  qualityControl.querySelector('input[value="'+quality+'"]').checked=true;
+  qualityControl.onchange=event=>{
+    const value=event.target.value;
+    if (value!=='high' && value!=='light') return;
+    quality=value;
+    try { window.localStorage.setItem(qualityKey,quality); } catch { /* Keep the choice for this page. */ }
+    if (bird) applyFlightQuality();
+  };
+  function lightFlight() { return !!bird && quality==='light'; }
   let lastReadout=0;
   const borders=createGroundLineOverlay(canvas,renderedHeight);
   const coastline=createGroundLineOverlay(canvas,renderedHeight);
@@ -176,12 +190,12 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     band.imagery?.abort();
     clearTimeout(band.paintTimer);
   }
-  function paintGround(band) {
+  function paintGround(band,changes) {
     const {map,image}=band;
     const showPressure=get('pressure').checked && band.weather;
     const flatten=graphics.software && scene.mapStyle==='aerial';
     if (!showPressure && !flatten) {
-      graphics.setBasemap(image,band.index);
+      graphics.setBasemap(image,band.index,changes);
       return;
     }
     if (!band.composite) {
@@ -246,11 +260,14 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     scene?.bands.forEach(uploadAmedas);
     refresh();
   }
-  function queueGround(band) {
+  function queueGround(band,rect) {
+    (band.changes ??= []).push(rect);
     if (band.paintTimer) return;
     band.paintTimer=setTimeout(()=>{
       band.paintTimer=0;
-      if (scene?.bands.includes(band)) {paintGround(band);refresh();}
+      const changes=band.changes;
+      band.changes=null;
+      if (scene?.bands.includes(band)) {paintGround(band,changes);refresh();}
     },160);
   }
   function mapStatus() {
@@ -269,6 +286,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     for (const band of scene.bands) {
       if (band.index>=limit) break;
       band.imagery?.abort();
+      clearTimeout(band.paintTimer);
+      band.paintTimer=0;
+      band.changes=null;
+      band.ahead=false;
       const request=new AbortController();
       band.imagery=request; band.imageryMissing=false;
       const ctx=band.image.getContext('2d');
@@ -282,7 +303,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       }
       if (previous.length && (photo || band.index<3)) carryFlightMap(ctx,band.map,previous,photo);
       // paint() draws cached original pixels before it awaits missing tiles.
-      imagery.paint(band.map,style,ctx,request.signal,()=>queueGround(band)).then(received=>{
+      imagery.paint(band.map,style,ctx,request.signal,rect=>queueGround(band,rect)).then(received=>{
         if (request.signal.aborted) return;
         band.imageryMissing=!received && style!=='simple'; mapStatus();
       });
@@ -291,7 +312,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     refresh(); mapStatus();
   }
   get('map').onchange=()=>changeMap();
-  const redrawGround=()=>{scene?.bands.forEach(paintGround);refresh();};
+  const redrawGround=()=>{scene?.bands.forEach(band=>paintGround(band));refresh();};
   get('pressure').onchange=()=>{
     get('pressure-settings').hidden=!get('pressure').checked;
     redrawGround();
@@ -331,8 +352,13 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
 
   function render() {
     if (dialog.open && graphics) {
-      const refiningClouds=graphics.render(view,grid,layers,elapsed,scene?.bands,data?.overview,get('map').value==='aerial',bird?.state==='flying');
-      if (refiningClouds) redraw=true;
+      const refining=graphics.render(view,grid,layers,elapsed,scene?.bands,data?.overview,
+        get('map').value==='aerial',bird?.state==='flying',lightFlight(),scene?.windPending && flow?.grid);
+      if (refining) redraw=true;
+      if (scene?.windPending==='ground') {
+        scene.windPending='wind';
+        redraw=true;
+      }
       const opacity=grid ? groundLineOpacity(view.pitch) : 0;
       if (opacity) for (const {toggle,color,width,id,overlay} of groundLines) {
         if (!toggle.checked) continue;
@@ -365,12 +391,17 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       }
       // Keep steering and camera movement on every frame. The moving wind
       // geometry only needs the same update rate used by a stationary view.
-      const weatherFrame=!flyingPhone || now-last>=1000/30-.5;
+      // A wind rebuild keeps the previous model time. Carry the interval
+      // into the next actual simulation step instead of dropping it.
+      const weatherFrame=scene?.windPending!=='wind' && (!flyingPhone || now-last>=1000/30-.5);
       const delta=movingWeather && last && weatherFrame ? (now-last)/1000 : 0;
       elapsed+=delta;
       // Don't teleport tracers after a long frame or an inactive tab.
       const step=Math.min(delta,.08)*layers.wind.lineSpeed;
-      if (flow && layers.wind.on && (step>0 || (flow.clipped && (weatherFrame || !movingWeather)))) {
+      if (scene?.windPending==='wind') {
+        scene.windPending=null;
+        buildLayer('wind');
+      } else if (flow && layers.wind.on && (step>0 || (flow.clipped && (weatherFrame || !movingWeather)))) {
         flow.step(step,view,canvas.clientWidth/Math.max(1,canvas.clientHeight),bird?.state==='flying');
         paintWind();
       }
@@ -570,10 +601,12 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       return;
     }
     if (id==='wind') {
+      scene.windPending=null;
       windStrata.clear();
       windView=windCoverage();
       const domain=scene.windDomain;
-      flow=windGeometry(domain,layers.wind,data.levels,windView,flow,bird?.state==='flying' ? view : null);
+      const density=layers.wind.density*(lightFlight() ? .5 : 1);
+      flow=windGeometry(domain,layers.wind,data.levels,windView,flow,bird?.state==='flying' ? view : null,density);
       counts.wind=flow.motion.length/windStride;
       for (const layer of flow.seeded.keys()) windStrata.add(layer);
       // Keep percentile stops fixed during animation. Take one sample per
@@ -604,7 +637,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     density.min=(id==='wet') ? 50 : 25;
     density.max=(id==='wet') ? 150 : 200;
     density.step=(id==='wet') ? 50 : 5;
-    get('density-label').textContent=(id==='wet') ? '面の細かさ' : '密度';
+    get('density-label').textContent=id==='wet' ? '面の細かさ' : id==='wind' && lightFlight() ? '密度 (×0.5)' : '密度';
     get('opacity').value=Math.round(style.opacity*100);
     get('density').value=Math.round(style.density*100);
     for (const key of ['opacity','density']) get(key+'-out').value=get(key).value+'%';
@@ -813,8 +846,11 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const elevation=world ? ()=>0 : point=>surfaceHeight(point)||0;
     // Never replace the measured near mesh with the coarse starting mesh
     // while waiting for tiles along the leading edge.
-    const subdivisions=graphics.software ? (world ? 80 : index===0 ? 72 : 32) : (world ? 128 : index===0 ? 144 : 64);
     function uploadTerrain() {
+      // Preserve the near and adjoining meshes used for ground contact.
+      const distant=lightFlight() && index>=2;
+      const subdivisions=graphics.software ? (world ? 80 : index===0 ? 72 : 32)
+        : world ? (distant ? 80 : 128) : index===0 ? 144 : distant ? 40 : 64;
       const indexed=!graphics.software;
       const {vertices,indices,heightAt}=terrainMesh(g,elevation,subdivisions,indexed);
       band.terrainHeight=heightAt;
@@ -877,9 +913,39 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     borders.invalidateTerrain(); coastline.invalidateTerrain();
     refocusTerrain(); changeMap(previous,limit);
     places.load(scene);
-    for (const id of Object.keys(layers)) if (id!=='clouds') buildLayer(id,limit);
+    // Keep drawing the current wind field at its own geographic origin
+    // until the new ground has appeared. Recenter the particles separately.
+    for (const id of Object.keys(layers)) {
+      if (id==='wind' && flow && layers.wind.on) scene.windPending='ground';
+      else if (id!=='clouds') buildLayer(id,limit);
+    }
     readout(); refresh();
     return true;
+  }
+  function nearSize() {
+    return !graphics.software && !lightFlight() && canvas.clientWidth*(devicePixelRatio||1)>700 ? 2048 : 1024;
+  }
+  function applyFlightQuality() {
+    if (!scene || scene.light===lightFlight()) return;
+    scene.light=lightFlight();
+    const near=scene.bands[0],size=nearSize();
+    // Only the photograph changes resolution. Retain the same DEM and
+    // geographic footprint, including all the wider imagery requests.
+    if (near.image.width!==size) {
+      const previous={map:near.map,image:near.image};
+      near.map=groundMap(near.grid,size);
+      near.image=document.createElement('canvas');
+      near.image.width=near.image.height=size;
+      near.composite=near.pressure=null;
+      near.fallback=baseImage(near.grid,context.geometry,scene.mapStyle==='aerial' ? 256 : size,size);
+      changeMap([previous],1);
+    }
+    if (!graphics.software) {
+      for (const band of scene.bands.slice(2)) band.uploadTerrain();
+      borders.invalidateTerrain(); coastline.invalidateTerrain(); places.invalidate();
+    }
+    buildLayer('wind');
+    showStyle(); legend(); refresh();
   }
   function rebuild() {
     if (!data || !dialog.open) return;
@@ -895,7 +961,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     graphics.clear();
     const nearRadius=detailRadius();
     grid=volumeGrid(data,view.lon,view.lat,nearRadius);
-    const target={bands:[]};
+    const target={bands:[],light:lightFlight()};
     scene=target;
     borders.invalidateTerrain();
     coastline.invalidateTerrain();
@@ -903,7 +969,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       const index=target.bands.length;
       prepareBand(target,index,g,size,weather,inner,previousDem[index],world);
     }
-    addBand(grid,!graphics.software && canvas.clientWidth*(devicePixelRatio||1)>700 ? 2048 : 1024,true);
+    addBand(grid,nearSize(),true);
     // Concentric maps cover the near field at street resolution and the
     // distance at regional resolution. A full sphere fills the far horizon.
     let previous=grid;
@@ -952,6 +1018,16 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const shift=Math.max(Math.abs((grid.lon-view.lon)*grid.kx),Math.abs((grid.lat-view.lat)*KM_LAT));
     return shift>radius*drift || Math.max(scale,1/scale)>scaleChange;
   }
+  function prefetchFlight() {
+    const near=scene?.bands[0];
+    if (!near || scene.mapStyle!=='aerial' || near.ahead || !near.imagery || !AbortSignal.any || bird.edge ||
+        bird.speed<.1 || Math.abs(bird.turn)>.3 || !needsRecenter(.18,Infinity)) return;
+    const radius=grid.step*(grid.ny-1)/2;
+    const [lon,lat]=offsetPoint(0,Math.min(radius*.44,bird.speed*1.1),true);
+    const map=groundMap({nx:grid.nx,ny:grid.ny,step:grid.step,kx:kmLongitude(lat),lon,lat},near.image.width);
+    near.ahead=true;
+    void imagery.prefetch(map,scene.mapStyle,near.imagery.signal).catch(()=>{ /* Optional look-ahead. */ });
+  }
   function updateCameraReadout() {
     updateSun(); mapStatus();
     scaleLabel();
@@ -970,6 +1046,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     refresh();
     // During a continuous gesture, refresh coverage before the detailed map is left behind.
     const outsideDetail=()=>bird?.state==='flying' ? needsRecenter(.46,1.8) : needsRecenter(.18,1.16);
+    if (bird?.state==='flying' && !recenterTimer) prefetchFlight();
     if (!recenterTimer && outsideDetail()) {
       const original=grid;
       recenterTimer=setTimeout(()=>{
@@ -1248,10 +1325,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     refresh();
   };
   const mapLabel=canvas.getAttribute('aria-label');
-  let bird=null;
   function birdState(state) {
     bird.state=dialog.dataset.bird=state;
     if (state!=='flying') {
+      imagery.cancelPrefetch();
       cancelMouseClick();
       bird.tap=bird.tapStart=null;
       centerPad();
@@ -1267,7 +1344,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     bird.last=0;
     refresh();
   }
-  function toggleBird(active) {
+  function toggleBird(active,closing=false) {
     cancelMouseClick();
     stopWheel();
     centerPad();
@@ -1290,10 +1367,14 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       showResponse();
       birdState('ready');
     } else {
+      imagery.cancelPrefetch();
       bird=null;
       delete dialog.dataset.bird;
     }
-    cameraChanged();
+    if (!closing) {
+      cameraChanged();
+      applyFlightQuality();
+    }
   }
   birdButton.onclick=()=>toggleBird(!bird);
   function shiftGear(step=0) {
@@ -1777,7 +1858,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   };
   async function frame() {
     birdButton.disabled=true;
-    if (bird) toggleBird(false);
+    if (bird) toggleBird(false,true);
     controller?.abort(); stopGround(); clockStart=Date.now(); updateSun();
     const { end: start, run, nextWind }=context;
     const hour=3600000;
@@ -1818,7 +1899,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   }
   function clear() {
     birdButton.disabled=true;
-    if (bird) toggleBird(false);
+    if (bird) toggleBird(false,true);
     clearInterval(solarTimer); stopGround(); imagery.clear();
     controller?.abort(); locationRequest?.abort(); clearTimeout(settled);
     cancelAnimationFrame(animation); animation=0; pointers.clear(); grab=null;

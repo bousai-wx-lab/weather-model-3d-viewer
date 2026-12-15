@@ -4,7 +4,7 @@ import { cloudScheduler } from './volume-gpu.js?v=flight-smooth-1';
 import { gradientDirections } from './volume-clouds.js?v=flight-smooth-1';
 import { camera } from './volume-ground-cpu.js?v=cloud-steady-v15';
 import { horizontalThreshold, windStride } from './volume-wind-colors.js?v=wind-vertical-v29';
-import { atHeight, clamp, earthRadius, freezingPolygon, KM_LAT, kmLongitude, rainSource, windNode, windStep } from './volume-data.js?v=wind-trails-v26';
+import { atHeight, clamp, earthRadius, freezingPolygon, KM_LAT, kmLongitude, rainSource, windNode, windStep } from './volume-data.js?v=flight-quality-1';
 
 const stationNear=120, stationFar=1400, stationShrink=.40;
 
@@ -813,12 +813,25 @@ function createRenderer(gl,notify) {
   }
   const anisotropy=gl.getExtension('EXT_texture_filter_anisotropic');
   const maxAnisotropy=anisotropy && Math.min(8,gl.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT));
-  function setBasemap(image, band=0) {
+  function setBasemap(image, band=0, changes) {
     // Tile, pressure and style updates can coalesce while the GPU is busy.
     // A mutable canvas may change even when its identity stays the same.
-    pendingMaps.set(band,image);
+    const pending=pendingMaps.get(band);
+    const partial=gl.texStorage2D && changes?.length && textures.get(band)?.source===image
+      && (!pending || (pending.image===image && pending.rect));
+    let rect=null;
+    if (partial && changes.every(Boolean)) {
+      let x=image.width,y=image.height,right=0,bottom=0;
+      for (const r of pending ? [...changes,pending.rect] : changes) {
+        x=Math.min(x,r.x); y=Math.min(y,r.y);
+        right=Math.max(right,r.x+r.width); bottom=Math.max(bottom,r.y+r.height);
+      }
+      const width=right-x,height=bottom-y;
+      if (width*height<image.width*image.height*.8) rect={x,y,width,height};
+    }
+    pendingMaps.set(band,{image,rect});
   }
-  function uploadMap(image,band) {
+  function uploadMap(image,band,rect) {
     let slot=textures.get(band) ?? spareTextures.get(band);
     const fresh=!slot;
     if (fresh) slot={texture:gl.createTexture()};
@@ -832,7 +845,19 @@ function createRenderer(gl,notify) {
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
       if (anisotropy) gl.texParameterf(gl.TEXTURE_2D,anisotropy.TEXTURE_MAX_ANISOTROPY_EXT,maxAnisotropy);
     }
-    if (slot.width===image.width && slot.height===image.height) {
+    if (rect) {
+      // WebGL 2 accepts a subrectangle of a canvas directly. Reset the
+      // source offset before uploading a different map or cloud texture.
+      const {x,y,width,height}=rect;
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS,x);
+      gl.pixelStorei(gl.UNPACK_SKIP_ROWS,y);
+      try {
+        gl.texSubImage2D(gl.TEXTURE_2D,0,x,y,width,height,gl.RGBA,gl.UNSIGNED_BYTE,image);
+      } finally {
+        gl.pixelStorei(gl.UNPACK_SKIP_PIXELS,0);
+        gl.pixelStorei(gl.UNPACK_SKIP_ROWS,0);
+      }
+    } else if (slot.width===image.width && slot.height===image.height) {
       gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,image);
     } else {
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
@@ -840,6 +865,7 @@ function createRenderer(gl,notify) {
       slot.height=image.height;
     }
     gl.generateMipmap(gl.TEXTURE_2D);
+    slot.source=image;
     textures.set(band,slot);
   }
   function releaseSpares() {
@@ -890,8 +916,8 @@ function createRenderer(gl,notify) {
       width,height,range:image(gl.NEAREST),cloud:image(gl.LINEAR),frame:gl.createFramebuffer(),depth,
     };
   }
-  function scaledTarget(target,width,height,budget) {
-    const scale=Math.min(1,Math.sqrt(budget/(width*height)));
+  function scaledTarget(target,width,height,budget,light) {
+    const scale=Math.min(1,Math.sqrt(budget/(width*height)))*(light ? .7 : 1);
     return cloudTarget(target,Math.max(1,Math.round(width*scale)),Math.max(1,Math.round(height*scale)));
   }
   function drawScreen(kind,opacity=1) {
@@ -967,7 +993,7 @@ function createRenderer(gl,notify) {
     }
     buffers.set(name,batch);
   }
-  function render(view, grid, layers, clock, bands, overview, flightPhoto=false, flight=false) {
+  function render(view, grid, layers, clock, bands, overview, flightPhoto=false, flight=false, lightFlight=false, windGrid=null) {
     groundReady=false;
     if (scheduler.busy()) return true;
     const ratio = Math.min(devicePixelRatio || 1, 2);
@@ -986,8 +1012,15 @@ function createRenderer(gl,notify) {
     }
     // Finish all uploads before sampling any band. No mipmap work for
     // superseded frames, and no interleaved canvas copies during drawing.
-    for (const [band,image] of pendingMaps) uploadMap(image,band);
-    pendingMaps.clear();
+    // A new footprint must never sample imagery from the previous location.
+    // Subsequent tile deliveries can be spread across flight frames.
+    let uploaded=false;
+    for (const [band,{image,rect}] of pendingMaps) {
+      if (flight && uploaded && textures.get(band)?.source===image) continue;
+      uploadMap(image,band,rect);
+      pendingMaps.delete(band);
+      uploaded=true;
+    }
     if (flightPhoto) {
       for (const band of bands) prepareSimpleMap(band);
       gl.uniform1i(uniforms.gradients,2);
@@ -1011,9 +1044,8 @@ function createRenderer(gl,notify) {
     projection(view);
     gl.uniform1i(uniforms.flightPhoto,flightPhoto ? 1 : 0);
     let activeBand=0;
-    function selectBand(band, terrain = false) {
+    function selectBand(band, terrain = false, g=band.grid) {
       activeBand=band.index;
-      const g=band.grid;
       gl.uniform2f(uniforms.originDelta,(g.lon-view.lon)*rad,(g.lat-view.lat)*rad);
       gl.uniform2f(uniforms.radiansPerKm,rad/g.kx,rad/KM_LAT);
       gl.uniform2f(uniforms.extent,g.step*(g.nx-1),g.step*(g.ny-1));
@@ -1118,10 +1150,10 @@ function createRenderer(gl,notify) {
       notify('');
       const light=view.sun ? (.48+.52*daylight)*(.71+.29*Math.sqrt(Math.max(0,view.sun[2]))) : 1;
       const key=[terrainRevision,width,height,view.lon,view.lat,view.pitch,view.yaw,
-        view.focusHeight,view.distance,view.near,view.lens,view.exaggeration,style.density,style.opacity,cloudRange,light].join('/');
+        view.focusHeight,view.distance,view.near,view.lens,view.exaggeration,style.density,style.opacity,cloudRange,light,lightFlight].join('/');
       if (cloudKey!==key) {
         const budget=gl.texStorage3D ? 740000 : 360000;
-        const image=imageTarget=scaledTarget(imageTarget,width,height,budget);
+        const image=imageTarget=scaledTarget(imageTarget,width,height,budget,lightFlight);
         image.aspect=height/width;
         gl.bindFramebuffer(gl.FRAMEBUFFER,image.frame);
         gl.viewport(0,0,image.width,image.height);
@@ -1175,7 +1207,8 @@ function createRenderer(gl,notify) {
       gl.uniform1f(uniforms.clock,clock);
       for (let i=bands.length-1;i>=0;i--) {
         if (!bands[i].weather) continue;
-        selectBand(bands[i]);
+        const windOrigin=windGrid && (layer==='wind' || layer==='windMotion') && i===0;
+        selectBand(bands[i],false,windOrigin ? windGrid : bands[i].grid);
         if (layer==='wind') draw(layer,1,style.opacity);
         else if (layer==='windMotion') draw(layer,6,style.opacity);
         else if (layer==='rain') draw(layer,4,style.opacity,14);
@@ -1190,7 +1223,7 @@ function createRenderer(gl,notify) {
     selectBand(bands[0]);
     draw('probe',0,.9);
     groundReady=true;
-    return refiningClouds;
+    return refiningClouds || pendingMaps.size>0;
   }
   return { clear, upload, render, setBasemap, drawGroundLines, busy:scheduler.busy };
 }
@@ -1371,7 +1404,7 @@ function windArc(grid,layer,a,b,evolve,scale,view) {
 
 // One population in geographic space, shared by all terrain bands. Samples
 // behind a tip expire individually. The tip has no lifetime or wrap phase.
-export function windGeometry(grid, style, levels, view, previous=null, flightPose=null) {
+export function windGeometry(grid, style, levels, view, previous=null, flightPose=null, density=style.density) {
   const compare=Array.isArray(style.scope);
   const evolve=!!(style.evolve && grid.duration && !compare);
   const immersed=!compare && view.mode==='eye';
@@ -1511,8 +1544,10 @@ export function windGeometry(grid, style, levels, view, previous=null, flightPos
     if (!old || g.radius/old.radius>3 || old.radius/g.radius>3) return;
     const origin=previous.grid;
     const dx=(origin.lon-grid.lon)*grid.kx, dy=(origin.lat-grid.lat)*KM_LAT;
-    // Each node appears at most once in history; the current anchor may
-    // be shared with its first entry. Reproject it only once.
+    function reproject(node) {
+      node.x=dx+node.x*grid.kx/origin.kx;
+      node.y+=dy;
+    }
     // The initial order is geographic. Decimate across the whole layer
     // when the density is reduced instead of dropping the southern half.
     const stride=Math.max(1,old.particles.length/g.target);
@@ -1523,22 +1558,25 @@ export function windGeometry(grid, style, levels, view, previous=null, flightPos
       const d=Math.max(Math.abs(x),Math.abs(y));
       if (d>g.radius*1.25 || (!immersed && d<g.inner*.8)) continue;
       if (g.eye && Math.abs(p.a.z-view.focusHeight)*scale>g.radius) continue;
+      const history=p.history;
       if (dx || dy) {
-        for (const node of new Set([p.a,p.b,p.back,...p.history])) {
-          if (!node) continue;
-          node.x=dx+node.x*grid.kx/origin.kx;
-          node.y+=dy;
-        }
+        // History contains unique nodes, newest first. The anchor may be
+        // its first entry and the backward trace may share the last one.
+        // The forward endpoint is always a separate, newly sampled node.
+        p.a.x=x; p.a.y=y;
+        if (p.b) reproject(p.b);
+        for (let j=history[0]===p.a ? 1 : 0;j<history.length;j++) reproject(history[j]);
+        if (p.back && p.back!==p.a && p.back!==history[history.length-1]) reproject(p.back);
       }
       // When pulling back, make room for older points without moving the
       // tip. A weak current could otherwise take minutes to refill the tail.
-      if (g.length>old.length && p.a.trail-p.history.at(-1).trail<g.length) {
-        const keep=[p.history[0]];
-        for (const node of p.history.slice(1)) {
-          if (keepNode(g,keep.at(-1),node)) keep.push(node);
+      if (g.length>old.length && p.a.trail-history[history.length-1].trail<g.length) {
+        let kept=1;
+        for (let j=1;j<history.length;j++) {
+          if (keepNode(g,history[kept-1],history[j])) history[kept++]=history[j];
         }
-        p.history=keep;
-        p.back=keep.at(-1);
+        history.length=kept;
+        p.back=history[kept-1];
         if (view.still || style.lineSpeed===0) extend(g,p,512);
       }
       g.particles.push(p);
@@ -1585,7 +1623,7 @@ export function windGeometry(grid, style, levels, view, previous=null, flightPos
         if (!ring) weight+=regional;
         cumulative=next;
       }
-      const target=Math.ceil((eye ? 180 : budget*share*weight)*style.density);
+      const target=Math.ceil((eye ? 180 : budget*share*weight)*density);
       const exposure=Math.min(surfaceOnly ? 8900 : 4500,Math.max(.1,radius*(surfaceOnly ? 7.5 : compare ? 5.2 : 3.6)));
       const g={eye,layer,stratum,above:levels[index+1],below:levels[index-1],inner:graded ? 0 : inner,radius,
         radial:graded ? 1-regional : 0,
@@ -1785,14 +1823,14 @@ export function windGeometry(grid, style, levels, view, previous=null, flightPos
 }
 
 export function weatherGeometry(id, grid, style, levels, threshold) {
-  const out=[], rand=randomSource(), colors=style.colors.map(rgb), { rows,nx,ny,step }=grid;
+  const out=[], rand=randomSource(), colors=style.colors.map(rgb), { nx,ny,step }=grid;
   const density=style.density;
   if (id === 'freezing' || id === 'wet') {
     const wet=id==='wet', stride=density<.7 ? 3 : density<1.3 && !wet ? 2 : 1;
     const refinement=wet && density>1.3 ? 2 : 1;
     const spacing=step/refinement;
     const cols=(nx-1)*refinement+1, lineCount=(ny-1)*refinement+1;
-    const nodes=refinement===1 ? rows : Array.from({length:cols*lineCount},(_,i)=>{
+    const nodes=refinement===1 ? grid.rows : Array.from({length:cols*lineCount},(_,i)=>{
       const x=(i%cols-(cols-1)/2)*spacing, y=(Math.floor(i/cols)-(lineCount-1)/2)*spacing;
       return {x,y,column:grid.column(x,y)};
     });
@@ -1847,9 +1885,11 @@ export function weatherGeometry(id, grid, style, levels, threshold) {
     }
     return out;
   }
-  for (const cell of rows) {
-      const x=cell.x+(rand()-.5)*step,y=cell.y+(rand()-.5)*step;
-      const column=grid.column(x,y);
+  // Preserve the per-cell jitter and random sequence even in dry areas.
+  for (let i=0;i<nx*ny;i++) {
+      const x=(i%nx-(nx-1)/2)*step+(rand()-.5)*step;
+      const y=(Math.floor(i/nx)-(ny-1)/2)*step+(rand()-.5)*step;
+      const column=grid.rainColumn(x,y);
       const source=rainSource(column);
       if (!source) continue;
       const count=Math.min(12,Math.ceil(Math.sqrt(column.rain)*2*density));
