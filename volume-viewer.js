@@ -776,28 +776,31 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   };
   showStyle();
 
-  function readCameraHeight() {
+  function readPosition(focus=[view.lon,view.lat]) {
     const {point,altitude}=cameraPosition(view);
     const height=altitude-surfaceHeight(point);
-    get('agl').textContent=Number.isFinite(height) ? format(height)+' m' : '—';
-    get('eye-altitude').textContent='海抜 '+format(altitude)+' m';
+    const agl=Number.isFinite(height) ? format(height) : null;
+    const asl=Number.isFinite(altitude) ? format(altitude) : null;
+    get('agl').textContent=agl===null ? '—' : agl+' m';
+    get('eye-altitude').textContent='海抜 '+(asl===null ? '—' : asl+' m');
     get('height-setting').hidden=view.mode==='eye' && eyeHeight()<=Number(get('height').max);
+    // The place name follows the map focus, but both heights follow the camera.
+    const name=city && cityPoint?.every((n,i)=>Math.abs(n-focus[i])<.0001) ?
+      city.prefecture+city.municipality : view.lat.toFixed(2)+'°N '+view.lon.toFixed(2)+'°E';
+    get('location').textContent=bird ? name : name+'　'+
+      (agl===null ? '地表からの高さ —' : '地表から'+agl+'m上空')+'　海抜'+(asl===null ? '—' : asl+'m');
   }
   const flightAltitude=get('flight-altitude'), flightSpeed=get('flight-speed');
   function readout() {
-    readCameraHeight();
+    const point=[view.lon,view.lat];
+    readPosition(point);
     const agl=eyeHeight();
     get('height').setAttribute('aria-valuetext',format(get('height').valueAsNumber)+' m');
-    const point=[view.lon,view.lat];
-    const name=city && cityPoint?.every((n,i)=>Math.abs(n-point[i])<.0001) ?
-      city.prefecture+city.municipality : view.lat.toFixed(2)+'°N '+view.lon.toFixed(2)+'°E';
     const ground=surfaceHeight(point), z=ground+agl;
-    const altitude=Number.isFinite(z) ? format(z)+'m' : '—';
-    const heights=bird?.state==='landed' ? '着地　標高'+format(ground)+'m' :
-      '地表から'+format(agl)+'m上空　海抜'+altitude;
-    get('location').textContent=bird ? name : name+'　'+heights;
     if (bird) {
-      flightAltitude.textContent=heights;
+      const altitude=Number.isFinite(z) ? format(z)+'m' : '—';
+      flightAltitude.textContent=bird.state==='landed' ? '着地　標高'+format(ground)+'m' :
+        '地表から'+format(agl)+'m上空　海抜'+altitude;
       // flyStep advances in horizontal km/s, after acceleration and landing flare.
       // Pausing or reaching the map edge stops travel without clearing that momentum.
       const kmh=bird.state==='flying' && !bird.edge ? Math.round(bird.speed*3600) : 0;
@@ -877,7 +880,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
         // rebuild when the height tiles arrive would stall the next frame.
         if (bird?.state!=='flying') updateWindCoverage();
       }
-      else readCameraHeight();
+      else readPosition();
       refresh();
     });
   }

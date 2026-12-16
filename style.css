@@ -1311,8 +1311,8 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
   #volume-flight-altitude { order: 1; grid-column: 1 / -1; }
 }
 @media (min-width: 651px) and (max-width: 1199px) {
-  #volume-dialog[data-bird] .volume-credit { inset: auto auto 0 5px; font-size: 9px; }
-  #volume-dialog[data-bird] #volume-scale { bottom: 22px; }
+  #volume-dialog .volume-credit { inset: auto auto 0 5px; font-size: 9px; }
+  #volume-dialog #volume-scale { bottom: 22px; }
 }
 .flight-guide { display: none; }
 @media (pointer: fine) {
