@@ -1048,6 +1048,9 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     focusHeight();
     cameraReadoutPending=true;
     refresh();
+    // A vertical takeoff keeps the same ground footprint. Resize the
+    // detailed mesh once the climb ends, when forward flight can resume.
+    if (bird?.launchClimb && bird.state==='flying') return;
     // During a continuous gesture, refresh coverage before the detailed map is left behind.
     const outsideDetail=()=>bird?.state==='flying' ? needsRecenter(.46,1.8) : needsRecenter(.18,1.16);
     if (bird?.state==='flying' && !recenterTimer) prefetchFlight();
@@ -1808,7 +1811,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
         const ground=surfaceHeight(point),mesh=renderedHeight(point);
         const height=Math.max(Number.isFinite(ground) ? ground : -Infinity,Number.isFinite(mesh) ? mesh : -Infinity);
         if (!Number.isFinite(height)) continue;
-        lowest=Math.min(lowest,height);
+        lowest=Math.min(lowest,Number.isFinite(ground) ? ground : mesh);
         highest=Math.max(highest,height);
       }
     }
