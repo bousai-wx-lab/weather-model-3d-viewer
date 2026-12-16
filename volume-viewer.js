@@ -4,14 +4,14 @@ import { drawSkyHero } from './volume-sky-hero.js?v=flight-course-2';
 import { drawBird } from './volume-bird.js?v=flight-course-2';
 import { oceanGrid } from './volume-cloud-patterns.js?v=cloud-profiles-v22';
 import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=flight-smooth-1';
-import { canvasGraphics } from './volume-canvas.js?v=horizon-center-1';
+import { canvasGraphics } from './volume-canvas.js?v=rain-motion-1';
 import { createPlaceLabels } from './volume-labels.js?v=flight-scenery-1';
 import { groundLineOpacity,createGroundLineOverlay,createGroundImagery,groundMap,loadElevation,pressureOverlay,createSeaMask } from './volume-ground.js?v=flight-scenery-1';
 import { camera } from './volume-ground-cpu.js?v=cloud-steady-v15';
 import { createVolumeCoast } from './volume-coast.js?v=3d-japan-coast';
 import { elementScale, gridSample } from './layers.js?v=gsm-native-times';
 import { atHeight, cameraPosition, clamp, columnAt, groundIntersection, earthRadius, KM_LAT, kmLongitude, sunDirection, volumeGrid } from './volume-data.js?v=flight-quality-1';
-import { amedasGeometry, baseImage, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=horizon-center-1';
+import { amedasGeometry, baseImage, flightPrecipitation, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=rain-motion-1';
 import { createWindColors, horizontalThreshold, tipDefaults, windStride } from './volume-wind-colors.js?v=wind-vertical-v29';
 
 const phases = elementScale('precipitation_phase');
@@ -104,7 +104,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   const pointers = new Map();
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let context, graphics, data, grid, view, controller, locationRequest;
-  let elapsed = 0, last = 0, animation = 0, settled, city, cityPoint;
+  let rainTime = 0, lastRain = 0, last = 0, animation = 0, settled, city, cityPoint;
   let redraw = false, cameraReadoutPending = false;
   let recenterTimer = 0;
   const counts = {};
@@ -393,7 +393,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
 
   function render() {
     if (dialog.open && graphics) {
-      const refining=graphics.render(view,grid,layers,elapsed,scene?.bands,data?.overview,
+      if (grid && layers.rain.on && layers.rain.flight) {
+        counts.rain=layers.rain.flight.update(view,graphics.upload);
+      }
+      const refining=graphics.render(view,grid,layers,rainTime,scene?.bands,data?.overview,
         get('map').value==='aerial',bird?.state==='flying',lightFlight(),scene?.windPending && flow?.grid,
         scene?.detailed,get('pressure').checked);
       if (refining) redraw=true;
@@ -417,7 +420,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       (layers.wind.on && layers.wind.lineSpeed > 0 && layers.wind.scope.length > 0));
   }
   function animate(now) {
-    if (!dialog.open || document.hidden) { animation=last=0; return; }
+    if (!dialog.open || document.hidden) { animation=last=lastRain=0; return; }
     // Keep this frame registered while the flight camera requests a redraw.
     const movingBird=advanceBird(now);
     animation = 0;
@@ -440,7 +443,15 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       // into the next actual simulation step instead of dropping it.
       const weatherFrame=scene?.windPending!=='wind' && (!flyingPhone || now-last>=1000/30-.5);
       const delta=movingWeather && last && weatherFrame ? (now-last)/1000 : 0;
-      elapsed+=delta;
+      // Falling particles follow presented frames, independent of wind uploads.
+      // After a long stall, resume locally rather than jumping down the column.
+      if (bird && layers.rain.on && !reduceMotion.matches) {
+        if (lastRain) rainTime+=Math.min((now-lastRain)/1000,.05);
+        lastRain=now;
+      } else {
+        lastRain=0;
+        rainTime+=delta;
+      }
       if (!bird && scene?.detailed && delta) view.waterTime=(view.waterTime || 0)+Math.min(delta,.12);
       // Don't teleport tracers after a long frame or an inactive tab.
       const step=Math.min(delta,.08)*layers.wind.lineSpeed;
@@ -460,7 +471,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     redraw=true;
     if (!animation && dialog.open && !document.hidden) animation=requestAnimationFrame(animate);
   }
-  document.addEventListener('visibilitychange',()=>{ last=0; refresh(); });
+  document.addEventListener('visibilitychange',()=>{ last=lastRain=0; refresh(); });
   reduceMotion.addEventListener('change',refresh);
   new ResizeObserver(()=>{
     updateCoastDetail();
@@ -640,6 +651,14 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   }
   function buildLayer(id,limit=Infinity) {
     if (!grid || !layers[id].on) return;
+    if (id==='rain' && bird) {
+      // The flight field follows the camera independently of the terrain rings.
+      if (limit!==Infinity) return;
+      const rain=layers.rain;
+      rain.flight ??= flightPrecipitation(grid);
+      counts.rain=rain.flight.update(view,graphics.upload,rain,data.groundPhase);
+      return;
+    }
     counts[id]=0;
     if (id==='clouds') {
       cloudTypes.clear();
@@ -715,6 +734,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     editor.add(new Option(name,id));
     box.onchange=()=>{
       layers[id].on=box.checked;
+      if (id==='rain') lastRain=0;
       if (box.checked) { editor.value=id; showStyle(); buildLayer(id); }
       if (id==='clouds' && box.checked) {
         if (data?.cloudStatus==='unavailable') data.cloudStatus=undefined;
@@ -1697,13 +1717,16 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       showFlightOptions();
     } else {
       imagery.cancelPrefetch();
+      layers.rain.flight=null;
       bird=null;
       delete dialog.dataset.bird;
       placeFlightReadings();
     }
     if (!closing) {
       cameraChanged();
+      const before=scene;
       applyQuality();
+      if (scene===before) buildLayer('rain');
     }
   }
   birdButton.onclick=()=>toggleBird(!bird);
@@ -2646,7 +2669,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     clearInterval(solarTimer); stopGround(); imagery.clear();
     controller?.abort(); locationRequest?.abort(); clearTimeout(settled);
     cancelAnimationFrame(animation); animation=0; clearMapPointers();
-    last=0; cameraReadoutPending=false;
+    last=lastRain=0; cameraReadoutPending=false;
     clearTimeout(recenterTimer); recenterTimer=0;
     data=grid=null; graphics?.clear(true); context=null;
     flow=null; windColors.setLines([]);

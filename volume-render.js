@@ -23,7 +23,7 @@ varying vec2 localPoint;
 varying vec2 uv;
 varying vec3 sceneVector, eyeRay;
 uniform bool toneSea;
-uniform float kind, clock, pixels, focusHeight, solarLight, terrainRemaining;
+uniform float kind, clock, pixels, focusHeight, solarLight, terrainRemaining, rainReach;
 uniform vec3 sun;
 varying vec3 ink;
 varying float elapsed, glyph, distanceFade;
@@ -103,6 +103,16 @@ void main() {
   gl_Position = project(p);
   gl_PointSize = clamp(pixels*camera.z/max(gl_Position.w,camera.z*.25),1.,100.);
   distanceFade = clamp(2.15*camera.z/max(camera.z*.25,gl_Position.w),.12,1.);
+  if (kind == 4.) {
+    distanceFade = 1.;
+    if (rainReach > 0.) {
+      vec2 offset = originDelta / radiansPerKm + p.xy;
+      float range = max(length(offset),1.2*camera.z);
+      distanceFade = (1.-smoothstep(.48*rainReach,rainReach,range))
+                   * smoothstep(.1*camera.z,.5*camera.z,gl_Position.w);
+      if (distanceFade <= 0.) { gl_Position=vec4(2.,2.,2.,1.); return; }
+    }
+  }
   ink = color; elapsed = extra.x;
   if (kind == 14.) {
     // A ribbon with a soft edge stays visible between pixel centres. Use
@@ -675,6 +685,7 @@ void main() {
     vec3 glow = elapsed > ${horizontalThreshold} ? tipColors[0] : elapsed < -${horizontalThreshold} ? tipColors[2] : tipColors[1];
     pigment=ink.x>.5 ? vec3(.9,.94,1.) : glow;
   }
+  if (kind == 4.) a *= distanceFade;
   if (kind == 6.) a *= glyph;
   if (kind == 1. || kind == 14.) a *= glyph*mix(.68,1.,distanceFade);
   if (kind == 1. || kind == 14.) {
@@ -954,7 +965,7 @@ function createRenderer(gl,notify) {
     }
   }
   const uniforms = Object.fromEntries(['landscape','limb','shadowAmount','pixelAngle','eyeHeightKm','terrainRemaining','detailedFlight','toneSea','photoMix','previousUV','previousOuterUV',
-    'camera','originDelta','radiansPerKm','meridian','innerCenter','innerExtent','clip','lens','kind','clock','tipColors','pixels','alpha','extent','basemap','outerBasemap','outerUV','flightPhoto','sun','solarLight','focusHeight','worldUV','bakeBox','bakeHeight','sunWorld','gradients','cloudAmount','overviewForm','overviewOptics','cloudWeather','overviewMotifs','layerUV','amountUV','formUV','profileSize','cloudPixel']
+    'camera','originDelta','radiansPerKm','meridian','innerCenter','innerExtent','clip','lens','kind','clock','rainReach','tipColors','pixels','alpha','extent','basemap','outerBasemap','outerUV','flightPhoto','sun','solarLight','focusHeight','worldUV','bakeBox','bakeHeight','sunWorld','gradients','cloudAmount','overviewForm','overviewOptics','cloudWeather','overviewMotifs','layerUV','amountUV','formUV','profileSize','cloudPixel']
     .map(k => [k,gl.getUniformLocation(program,k)]));
   let directionsTexture,previousTips;
   function bindGradients() {
@@ -1367,7 +1378,7 @@ function createRenderer(gl,notify) {
       gl.uniform2f(uniforms.originDelta,(g.lon-view.lon)*rad,(g.lat-view.lat)*rad);
       gl.uniform2f(uniforms.radiansPerKm,rad/g.kx,rad/KM_LAT);
       gl.uniform2f(uniforms.extent,g.step*(g.nx-1),g.step*(g.ny-1));
-      const previous=bands[band.index-1]?.grid;
+      const previous=band.rainReach ? null : bands[band.index-1]?.grid;
       const cutout=Boolean(previous);
       gl.uniform2f(uniforms.innerCenter,cutout ? (previous.lon-g.lon)*g.kx : 0,cutout ? (previous.lat-g.lat)*KM_LAT : 0);
       // Overlap terrain at resolution boundaries so no vertical wall is needed.
@@ -1560,13 +1571,18 @@ function createRenderer(gl,notify) {
         continue;
       }
       gl.uniform1f(uniforms.clock,clock);
-      for (let i=bands.length-1;i>=0;i--) {
-        if (!bands[i].weather) continue;
+      const slices=layer==='rain' && style.flight ? style.flight.bands : bands;
+      for (let i=slices.length-1;i>=0;i--) {
+        const band=slices[i];
+        if (!band.weather) continue;
         const windOrigin=windGrid && (layer==='wind' || layer==='windMotion') && i===0;
-        selectBand(bands[i],false,windOrigin ? windGrid : bands[i].grid);
+        selectBand(band,false,windOrigin ? windGrid : band.grid);
         if (layer==='wind') draw(layer,1,style.opacity);
         else if (layer==='windMotion') draw(layer,6,style.opacity);
-        else if (layer==='rain') draw(layer,4,style.opacity,14);
+        else if (layer==='rain') {
+          gl.uniform1f(uniforms.rainReach,band.rainReach || 0);
+          draw(layer,4,style.opacity,14);
+        }
         else draw(layer,3,style.opacity*(layer==='wet' ? .72 : 1));
       }
     }
@@ -2308,28 +2324,113 @@ export function weatherGeometry(id, grid, style, levels, threshold) {
   }
   // Preserve the per-cell jitter and random sequence even in dry areas.
   for (let i=0;i<nx*ny;i++) {
-      const x=(i%nx-(nx-1)/2)*step+(rand()-.5)*step;
-      const y=(Math.floor(i/nx)-(ny-1)/2)*step+(rand()-.5)*step;
-      const column=grid.rainColumn(x,y);
-      const source=rainSource(column);
-      if (!source) continue;
-      const count=Math.min(12,Math.ceil(Math.sqrt(column.rain)*2*density));
-      const seeds=Array.from({length:count},()=>rand());
-      let first=0;
-      while (first<source.phases.length) {
-        const phase=source.phases[first];
-        let end=first+1;
-        while(end<source.phases.length && source.phases[end]===phase) end++;
-        if (phase>=1 && phase<=6) {
-          const depth=source.ceiling-column.height;
-          const lo=clamp((first*100-50)/depth,0,1);
-          const hi=end===source.phases.length ? 1 : clamp((end*100-50)/depth,0,1);
-          for (const seed of seeds) add(out,[x,y,seed],colors[phase-1],[column.height,source.ceiling,lo,hi],phase);
-        }
-        first=end;
-      }
+    const x=(i%nx-(nx-1)/2)*step+(rand()-.5)*step;
+    const y=(Math.floor(i/nx)-(ny-1)/2)*step+(rand()-.5)*step;
+    appendRain(out,x,y,grid.rainColumn(x,y),density,colors,rand);
   }
   return out;
+}
+
+function appendRain(out,x,y,column,density,colors,rand) {
+  const source=rainSource(column);
+  if (!source) return;
+  const count=Math.min(12,Math.ceil(Math.sqrt(column.rain)*2*density));
+  const seeds=Array.from({length:count},()=>rand());
+  let first=0;
+  while (first<source.phases.length) {
+    const phase=source.phases[first];
+    let end=first+1;
+    while(end<source.phases.length && source.phases[end]===phase) end++;
+    if (phase>=1 && phase<=6) {
+      const depth=source.ceiling-column.height;
+      const lo=clamp((first*100-50)/depth,0,1);
+      const hi=end===source.phases.length ? 1 : clamp((end*100-50)/depth,0,1);
+      for (const seed of seeds) add(out,[x,y,seed],colors[phase-1],[column.height,source.ceiling,lo,hi],phase);
+    }
+    first=end;
+  }
+}
+
+// A fixed geographic lattice at each spacing. Fine layers fill the foreground
+// and fade out before their edges enter the view. The wider, sparser layers
+// remain in place, including during a terrain recenter or a change of height.
+export function flightPrecipitation(sourceGrid) {
+  const kx=kmLongitude(36), reach=9, margin=2, half=reach+margin;
+  const levels=[], bands=[];
+  for (let step=1/16;step<=512;step*=2) {
+    levels.push({index:levels.length,step,rainReach:step*reach,weather:true});
+  }
+  let colors,density,palette,ground;
+  function sample(i,j,level) {
+    // Seed by absolute cell, never by the order of wet columns in the window.
+    let hash=Math.imul(i,0x1f123bb5)^Math.imul(j,0x5f356495)^Math.imul(level.index+1,0x9e3779b9);
+    hash=Math.imul(hash^(hash>>>16),0x7feb352d);
+    const rand=randomSource(hash^(hash>>>15));
+    const x=(i+rand())*level.step, y=(j+rand())*level.step;
+    const column=sourceGrid.rainColumn((135-sourceGrid.lon+x/kx)*sourceGrid.kx,
+      (36-sourceGrid.lat)*KM_LAT+y);
+    if (!column) return null;
+    const points=[];
+    appendRain(points,x,y,column,density,colors,rand);
+    return points;
+  }
+  function collect(level,cx,cy) {
+    const {step,cells}=level, next=new Map(), points=[];
+    const x0=cx*step,y0=cy*step;
+    for (let j=cy-half;j<cy+half;j++) for (let i=cx-half;i<cx+half;i++) {
+      const key=i+','+j;
+      const cell=cells?.has(key) ? cells.get(key) : sample(i,j,level);
+      next.set(key,cell);
+      if (!cell) continue;
+      const at=points.length;
+      points.push(...cell);
+      // Store small offsets even near the edge of the model on a float GPU.
+      for (let k=at;k<points.length;k+=11) {
+        points[k]-=x0;
+        points[k+1]-=y0;
+      }
+    }
+    level.cells=next;
+    level.cx=cx; level.cy=cy;
+    level.grid={lon:135+x0/kx,lat:36+y0/KM_LAT,kx,step,nx:half*2+1,ny:half*2+1};
+    level.vertices=new Float32Array(points);
+  }
+  function update(view,upload,style,groundPhase) {
+    if (style) {
+      const key=style.colors.join('/');
+      if (density!==style.density || palette!==key || ground!==groundPhase) {
+        colors=style.colors.map(rgb);
+        density=style.density; palette=key; ground=groundPhase;
+        for (const level of levels) level.cells=null;
+      }
+      // A full rebuild clears the GPU buffers, but not the geographic samples.
+      for (const level of levels) level.uploaded=false;
+    }
+    const x=(view.lon-135)*kx, y=(view.lat-36)*KM_LAT;
+    let count=0;
+    bands.length=0;
+    for (const level of levels) {
+      if (view.radius>=level.rainReach) continue;
+      const span=2*margin*level.step;
+      // Cross each boundary at an odd half-span, so doubling the spacing
+      // staggers the work instead of refreshing all the layers at once.
+      const cx=Math.round(x/span)*2*margin, cy=Math.round(y/span)*2*margin;
+      if (!level.cells || level.cx!==cx || level.cy!==cy) {
+        collect(level,cx,cy);
+        level.uploaded=false;
+      }
+      if (!level.uploaded) {
+        upload('rain',level.vertices,'POINTS',level.index);
+        level.uploaded=true;
+      }
+      if (1.2*view.radius<level.rainReach && level.vertices.length) {
+        bands.push(level);
+        count+=level.vertices.length/11;
+      }
+    }
+    return count;
+  }
+  return {bands,update};
 }
 
 const segmentSize=2*windStride;
@@ -2337,7 +2438,7 @@ function smoothWind(value) {
   const t=clamp(value,0,1);
   return t*t*(3-2*t);
 }
-export function drawCanvasWeather(ctx, bands, layers, buffers, project, clock) {
+export function drawCanvasWeather(ctx, bands, layers, buffers, project, clock, view) {
   const {wind, rain} = layers;
   const fract = value => value - Math.floor(value);
   const channel = value => Math.round(value * 15) * 17;
@@ -2382,10 +2483,15 @@ export function drawCanvasWeather(ctx, bands, layers, buffers, project, clock) {
         ctx.stroke(path);
       }
     }
-    const drops = buffers.get(prefix + 'rain');
+  }
+  for (const band of rain.flight?.bands ?? bands) {
+    if (!band.weather) continue;
+    const drops = buffers.get(band.index + '/rain');
     if (rain.on && rain.opacity && drops?.length) {
       ctx.globalAlpha = rain.opacity;
-      const sample = 2500 * rain.density * 11 / drops.length;
+      const sample = band.rainReach ? 1 : 2500 * rain.density * 11 / drops.length;
+      const dx=band.rainReach && (band.grid.lon-view.lon)*band.grid.kx;
+      const dy=band.rainReach && (band.grid.lat-view.lat)*KM_LAT;
       for (let i = 0; i < drops.length; i += 11) {
         const seed = drops[i + 2];
         // Sample independently of drop height; all phases share this seed.
@@ -2395,6 +2501,12 @@ export function drawCanvasWeather(ctx, bands, layers, buffers, project, clock) {
         if (f < drops[i + 8] || f >= drops[i + 9]) continue;
         const p = project(band, drops[i], drops[i + 1], drops[i + 6] + height * f);
         if (!p) continue;
+        if (band.rainReach) {
+          const range=Math.max(Math.hypot(dx+drops[i],dy+drops[i+1]),1.2*view.radius);
+          if (range>=band.rainReach) continue;
+          ctx.globalAlpha=rain.opacity*(1-smoothWind((range/band.rainReach-.48)/.52))
+            *smoothWind((p.depth/view.radius-.1)/.4);
+        }
         const phase = drops[i + 10];
         ctx.fillStyle = rain.colors[phase - 1];
         if (phase === 1 || phase === 4 || phase === 5) ctx.fillRect(p.x - 1, p.y - 4, 2, 8);

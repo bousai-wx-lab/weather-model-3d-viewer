@@ -1,6 +1,6 @@
 // Software rendering uses one camera and one resolution for every pose.
 import { clamp } from './volume-data.js?v=camera-height';
-import { drawCanvasWeather } from './volume-render.js?v=horizon-center-1';
+import { drawCanvasWeather } from './volume-render.js?v=rain-motion-1';
 import { camera, paintMesh } from './volume-ground-cpu.js?v=cloud-steady-v15';
 import { paintClouds } from './volume-cloud-cpu.js?v=cloud-profiles-v22';
 
@@ -115,7 +115,7 @@ export function canvasGraphics(canvas) {
       const index=Math.floor(p.y)*w+Math.floor(p.x);
       return p.depth<=scene.depth[index]*1.003 ? p : null;
     }
-    drawCanvasWeather(ctx,bands,layers,buffers,project,clock);
+    drawCanvasWeather(ctx,bands,layers,buffers,project,clock,view);
     return false;
   }
   function drawGroundLines(segments,color,width,opacity,view) {
