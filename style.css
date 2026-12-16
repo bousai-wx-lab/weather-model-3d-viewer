@@ -982,10 +982,10 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
 }
 .volume-control-section { padding-bottom: 10px; }
 .flight-quality {
-  display: grid; grid-template-columns: auto 1fr 1fr; align-items: center;
+  display: grid; grid-template-columns: 1fr 1fr 1.4fr; align-items: center;
   gap: 5px; margin-bottom: 9px; color: #c6d2db;
 }
-.flight-quality > span { margin-right: 3px; font-weight: 600; }
+.flight-quality > span { grid-column: 1 / -1; font-weight: 600; }
 .volume-controls .flight-quality label {
   margin: 0; justify-content: center; min-height: 30px; gap: 4px; cursor: pointer; white-space: nowrap;
   background: #19242d; border: 1px solid #394955; border-radius: 5px;
@@ -1499,7 +1499,7 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
     .volume-controls { --control-gutter: 8px; border-top: 0; border-left: 1px solid #354654; }
     .volume-control-row select { max-width: 57%; }
     #volume-look { grid-template-columns: 1fr 1fr 1.35fr; }
-    .flight-quality { grid-template-columns: auto 1fr 1.25fr; gap: 3px; }
+    .flight-quality { gap: 3px; }
     .volume-controls .flight-quality label { font-size: 12px; gap: 3px; }
     .flight-choice { grid-template-columns: 44px repeat(3,minmax(0,1fr)); gap: 3px; }
     .flight-choice > span { font-size: 11px; word-break: keep-all; }

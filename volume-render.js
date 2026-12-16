@@ -21,7 +21,7 @@ uniform vec4 camera; // yaw, pitch, view radius in km, vertical exaggeration
 uniform vec2 originDelta, radiansPerKm, meridian, lens, clip, extent;
 varying vec2 localPoint;
 varying vec2 uv;
-uniform float kind, clock, pixels, focusHeight, solarLight;
+uniform float kind, clock, pixels, focusHeight, solarLight, terrainRemaining;
 uniform vec3 sun;
 varying vec3 ink;
 varying float elapsed, glyph, distanceFade;
@@ -74,6 +74,7 @@ void main() {
     return;
   }
   vec3 p = position;
+  if (kind == 5. || kind == 11.) p.z += extra.w*terrainRemaining;
   uv = vec2(.5) + position.xy / extent * vec2(1., -1.);
   glyph = symbol;
   if (kind == 4.) {
@@ -151,7 +152,9 @@ precision highp float;
 precision highp sampler2D;
 uniform sampler2D basemap, outerBasemap;
 uniform vec4 outerUV;
-uniform bool flightPhoto;
+uniform bool flightPhoto, detailedFlight, toneSea;
+uniform vec2 photoMix;
+uniform vec4 previousUV,previousOuterUV;
 varying vec2 uv;
 uniform float kind, alpha;
 uniform vec3 tipColors[3];
@@ -429,6 +432,12 @@ vec4 bakeVoxel(vec2 p) {
   // cellularity in G so the fine-scale ray detail follows the 3D layer.
   return vec4(.8*albedo.r,sampleValue.z,.8*albedo.b,1.)*code;
 }
+vec4 blendPhoto(vec4 current,sampler2D prior,vec2 coord,vec4 transform,float t) {
+  vec2 old=coord*transform.xy+transform.zw;
+  float edge=max(abs(old.x-.5),abs(old.y-.5));
+  float valid=1.-smoothstep(.48,.5,edge);
+  return mix(current,texture2D(prior,old),valid*(1.-t));
+}
 void main() {
   if (kind == 12.) {
     if (bakeHeight< -1.) {
@@ -517,19 +526,28 @@ void main() {
   }
   if (kind == 5.) {
     vec4 local=texture2D(basemap,uv);
+    // Reproject only the common area of successive photographs. Units 3
+    // and 4 are available until the cloud pass rebinds them separately.
+    if (photoMix.x<1.) local=blendPhoto(local,cloudAmount,uv,previousUV,photoMix.x);
     vec3 base=local.rgb;
     float coverage=local.a;
     if (outerUV.x>0.) {
       vec2 parent=outerUV.zw+(uv-.5)*outerUV.xy;
       float edge=max(abs(uv.x-.5),abs(uv.y-.5));
       vec4 wider=texture2D(outerBasemap,parent);
+      if (photoMix.y<1.) wider=blendPhoto(wider,overviewForm,parent,previousOuterUV,photoMix.y);
       float blend=smoothstep(.29,.5,edge);
       if (flightPhoto) {
         // Missing pixels have zero alpha. Do not blend a valid photograph
         // toward an empty tile when crossing the boundary between rings.
         if (max(base.r,max(base.g,base.b))<.005) coverage=0.;
         if (max(wider.r,max(wider.g,wider.b))<.005) wider.a=0.;
-        if (coverage<.98 || wider.a<.98) blend=wider.a>coverage ? 1. : 0.;
+        if (detailedFlight) {
+          // With partial coverage, favour the complete image continuously,
+          // including through mip levels and during a tile handoff.
+          blend=clamp(blend + max(0.,wider.a-coverage)*(1.-blend)
+            - max(0.,coverage-wider.a)*blend,0.,1.);
+        } else if (coverage<.98 || wider.a<.98) blend=wider.a>coverage ? 1. : 0.;
         coverage=mix(coverage,wider.a,blend);
       }
       base=mix(base,wider.rgb,blend);
@@ -539,7 +557,10 @@ void main() {
     if (flightPhoto) {
       vec3 simple=texture2D(gradients,uv).rgb;
       // Mipmaps average the RGB with transparent black along tile edges.
-      base=mix(simple,min(base/max(coverage,.01),vec3(1.)),smoothstep(.01,.1,coverage));
+      float weight=detailedFlight ? smoothstep(0.,.98,coverage) : smoothstep(.01,.1,coverage);
+      base=mix(simple,min(base/max(coverage,.01),vec3(1.)),weight);
+      // Reduce differences in offshore exposure between adjacent surveys.
+      if (toneSea) base=mix(base,vec3(.105,.246,.344),.88*smoothstep(.58,.99,glyph));
     }
     pigment*=base;
   }
@@ -719,7 +740,8 @@ function createRenderer(gl,notify) {
       gl.disableVertexAttribArray(index);
     }
   }
-  const uniforms = Object.fromEntries(['camera','originDelta','radiansPerKm','meridian','innerCenter','innerExtent','clip','lens','kind','clock','tipColors','pixels','alpha','extent','basemap','outerBasemap','outerUV','flightPhoto','sun','solarLight','focusHeight','worldUV','bakeBox','bakeHeight','sunWorld','gradients','cloudAmount','overviewForm','overviewOptics','cloudWeather','overviewMotifs','layerUV','amountUV','formUV','profileSize','cloudPixel']
+  const uniforms = Object.fromEntries(['terrainRemaining','detailedFlight','toneSea','photoMix','previousUV','previousOuterUV',
+    'camera','originDelta','radiansPerKm','meridian','innerCenter','innerExtent','clip','lens','kind','clock','tipColors','pixels','alpha','extent','basemap','outerBasemap','outerUV','flightPhoto','sun','solarLight','focusHeight','worldUV','bakeBox','bakeHeight','sunWorld','gradients','cloudAmount','overviewForm','overviewOptics','cloudWeather','overviewMotifs','layerUV','amountUV','formUV','profileSize','cloudPixel']
     .map(k => [k,gl.getUniformLocation(program,k)]));
   let directionsTexture,previousTips;
   function bindGradients() {
@@ -829,13 +851,37 @@ function createRenderer(gl,notify) {
       const width=right-x,height=bottom-y;
       if (width*height<image.width*image.height*.8) rect={x,y,width,height};
     }
-    pendingMaps.set(band,{image,rect});
+    pendingMaps.set(band,{image,rect,tiles:!!changes?.length});
   }
-  function uploadMap(image,band,rect) {
+  function endFade(slot,release=false) {
+    if (release && slot.previous) {
+      gl.deleteTexture(slot.previous);
+      slot.previous=null;
+    }
+    slot.mix=1;
+  }
+  function uploadMap(image,band,rect,map=null) {
     let slot=textures.get(band) ?? spareTextures.get(band);
+    spareTextures.delete(band);
+    const old=slot?.map;
+    const previous=map && old && slot.width===image.width && slot.height===image.height ? slot.texture : null;
+    const changed=rect;
+    if (previous) {
+      // Ping-pong the two textures. The back one is one update behind, so
+      // refresh the union of the last two dirty rectangles before blending.
+      const last=slot.changed;
+      if (slot.previous && rect && last) {
+        const x=Math.min(last.x,rect.x),y=Math.min(last.y,rect.y);
+        rect={x,y,width:Math.max(last.x+last.width,rect.x+rect.width)-x,
+          height:Math.max(last.y+last.height,rect.y+rect.height)-y};
+      } else rect=null;
+      if (slot.previous) slot.texture=slot.previous;
+      else slot=null;
+    } else if (slot) {
+      endFade(slot,true);
+    }
     const fresh=!slot;
     if (fresh) slot={texture:gl.createTexture()};
-    else spareTextures.delete(band);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D,slot.texture);
     if (fresh) {
@@ -866,6 +912,16 @@ function createRenderer(gl,notify) {
     }
     gl.generateMipmap(gl.TEXTURE_2D);
     slot.source=image;
+    slot.map=map;
+    slot.changed=changed;
+    if (previous) {
+      const [x,y]=old.pixel(map.coordinates([0,0]));
+      const [u,v]=old.pixel(map.coordinates([map.width,map.height]));
+      slot.previousUV=[(u-x)/old.width,(v-y)/old.height,x/old.width,y/old.height];
+      slot.previous=previous;
+      slot.started=performance.now();
+      slot.mix=0;
+    }
     textures.set(band,slot);
   }
   function releaseSpares() {
@@ -874,7 +930,10 @@ function createRenderer(gl,notify) {
       if (batch.indices) gl.deleteBuffer(batch.indices);
     }
     spareBuffers.clear();
-    for (const slot of spareTextures.values()) gl.deleteTexture(slot.texture);
+    for (const slot of spareTextures.values()) {
+      endFade(slot,true);
+      gl.deleteTexture(slot.texture);
+    }
     spareTextures.clear();
   }
   // Cache cloud radiance independently of the animated wind overlay. The two
@@ -993,7 +1052,8 @@ function createRenderer(gl,notify) {
     }
     buffers.set(name,batch);
   }
-  function render(view, grid, layers, clock, bands, overview, flightPhoto=false, flight=false, lightFlight=false, windGrid=null) {
+  function render(view, grid, layers, clock, bands, overview, flightPhoto=false, flight=false, lightFlight=false, windGrid=null,
+      detailed=false,pressure=false) {
     groundReady=false;
     if (scheduler.busy()) return true;
     const ratio = Math.min(devicePixelRatio || 1, 2);
@@ -1014,10 +1074,20 @@ function createRenderer(gl,notify) {
     // superseded frames, and no interleaved canvas copies during drawing.
     // A new footprint must never sample imagery from the previous location.
     // Subsequent tile deliveries can be spread across flight frames.
-    let uploaded=false;
-    for (const [band,{image,rect}] of pendingMaps) {
-      if (flight && uploaded && textures.get(band)?.source===image) continue;
-      uploadMap(image,band,rect);
+    const fade=detailed && flightPhoto && !pressure;
+    let uploaded=false,blending=false;
+    const now=performance.now();
+    for (const slot of textures.values()) {
+      if (!slot.previous || slot.mix===1) continue;
+      const t=(now-slot.started)/320;
+      if (t>=1 || !fade) endFade(slot,!fade);
+      else { slot.mix=t*t*(3-2*t); blending=true; }
+    }
+    for (const [band,{image,rect,tiles}] of pendingMaps) {
+      const old=textures.get(band);
+      if (old?.source===image && ((flight && uploaded) || (tiles && old.mix<1))) continue;
+      uploadMap(image,band,rect,fade ? bands[band].map : null);
+      if (textures.get(band).mix<1) blending=true;
       pendingMaps.delete(band);
       uploaded=true;
     }
@@ -1043,9 +1113,17 @@ function createRenderer(gl,notify) {
     }
     projection(view);
     gl.uniform1i(uniforms.flightPhoto,flightPhoto ? 1 : 0);
+    gl.uniform1i(uniforms.detailedFlight,detailed ? 1 : 0);
+    gl.uniform1i(uniforms.toneSea,fade ? 1 : 0);
+    gl.uniform2f(uniforms.photoMix,1,1);
+    if (fade) {
+      gl.uniform1i(uniforms.cloudAmount,3);
+      gl.uniform1i(uniforms.overviewForm,4);
+    }
     let activeBand=0;
     function selectBand(band, terrain = false, g=band.grid) {
       activeBand=band.index;
+      if (terrain) gl.uniform1f(uniforms.terrainRemaining,band.remaining || 0);
       gl.uniform2f(uniforms.originDelta,(g.lon-view.lon)*rad,(g.lat-view.lat)*rad);
       gl.uniform2f(uniforms.radiansPerKm,rad/g.kx,rad/KM_LAT);
       gl.uniform2f(uniforms.extent,g.step*(g.nx-1),g.step*(g.ny-1));
@@ -1086,12 +1164,25 @@ function createRenderer(gl,notify) {
       gl.depthMask(true);
     }
     gl.enable(gl.POLYGON_OFFSET_FILL);
-    // Draw progressively finer terrain. The coarse sphere closes the horizon.
+    // The terrain is opaque. In dense flight meshes draw near first so the
+    // depth test can reject distant slopes, and skip their hidden backs.
     gl.depthFunc(gl.LEQUAL);
-    for (let i=bands.length-1;i>=0;i--) {
+    if (detailed) { gl.disable(gl.BLEND); gl.enable(gl.CULL_FACE); }
+    for (let pass=0;pass<bands.length;pass++) {
+      const i=detailed ? pass : bands.length-1-pass;
       selectBand(bands[i],true);
       gl.polygonOffset(2+i*2,2+i*2);
       const g=bands[i].grid, outer=bands[i+1]?.grid;
+      if (fade) {
+        const local=textures.get(i),parent=textures.get(outer ? i+1 : i);
+        gl.activeTexture(gl.TEXTURE3);
+        gl.bindTexture(gl.TEXTURE_2D,local.previous ?? local.texture);
+        gl.activeTexture(gl.TEXTURE4);
+        gl.bindTexture(gl.TEXTURE_2D,parent.previous ?? parent.texture);
+        gl.uniform2f(uniforms.photoMix,local.mix ?? 1,parent.mix ?? 1);
+        if (local.mix<1) gl.uniform4fv(uniforms.previousUV,local.previousUV);
+        if (parent.mix<1) gl.uniform4fv(uniforms.previousOuterUV,parent.previousUV);
+      }
       if (flightPhoto) {
         gl.activeTexture(gl.TEXTURE2);
         gl.bindTexture(gl.TEXTURE_2D,textures.get('coast-'+i).texture);
@@ -1108,6 +1199,7 @@ function createRenderer(gl,notify) {
       gl.bindTexture(gl.TEXTURE_2D,textures.get(i)?.texture ?? null);
       draw('terrain',5,1);
     }
+    if (detailed) { gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); }
     gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.depthMask(false);
     let refiningClouds=pendingClouds;
@@ -1149,10 +1241,10 @@ function createRenderer(gl,notify) {
       }
       notify('');
       const light=view.sun ? (.48+.52*daylight)*(.71+.29*Math.sqrt(Math.max(0,view.sun[2]))) : 1;
-      const key=[terrainRevision,width,height,view.lon,view.lat,view.pitch,view.yaw,
+      const key=[terrainRevision,detailed && bands.map(b=>b.remaining).join(','),width,height,view.lon,view.lat,view.pitch,view.yaw,
         view.focusHeight,view.distance,view.near,view.lens,view.exaggeration,style.density,style.opacity,cloudRange,light,lightFlight].join('/');
       if (cloudKey!==key) {
-        const budget=gl.texStorage3D ? 740000 : 360000;
+        const budget=gl.texStorage3D ? (detailed ? 1080000 : 740000) : 360000;
         const image=imageTarget=scaledTarget(imageTarget,width,height,budget,lightFlight);
         image.aspect=height/width;
         gl.bindFramebuffer(gl.FRAMEBUFFER,image.frame);
@@ -1169,9 +1261,11 @@ function createRenderer(gl,notify) {
           gl.activeTexture(gl.TEXTURE0+unit);
           gl.bindTexture(gl.TEXTURE_2D,textures.get(0)?.texture ?? null);
         }
+        if (detailed) gl.enable(gl.CULL_FACE);
         for (let i=bands.length-1;i>=0;i--) {
           selectBand(bands[i],true); draw('terrain',11,1);
         }
+        if (detailed) gl.disable(gl.CULL_FACE);
         gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,image.cloud,0);
         gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,null);
         gl.disable(gl.DEPTH_TEST);
@@ -1223,7 +1317,7 @@ function createRenderer(gl,notify) {
     selectBand(bands[0]);
     draw('probe',0,.9);
     groundReady=true;
-    return refiningClouds || pendingMaps.size>0;
+    return refiningClouds || blending || pendingMaps.size>0;
   }
   return { clear, upload, render, setBasemap, drawGroundLines, busy:scheduler.busy };
 }
@@ -1262,24 +1356,36 @@ export function amedasGeometry(grid,heightAt,stations) {
   return vertices;
 }
 
-export function terrainMesh(grid,elevation,subdivisions,indexed=false) {
+export function terrainMesh(grid,elevation,subdivisions,indexed=false,detail) {
   const width=(grid.nx-1)*grid.step, height=(grid.ny-1)*grid.step;
   const n=subdivisions+1, count=n*n;
   const points=new Float32Array(count*11);
+  let morph=false;
   for (let j=0;j<n;j++) for (let i=0;i<n;i++) {
     const k=(j*n+i)*11, x=(i/subdivisions-.5)*width, y=(j/subdivisions-.5)*height;
     points[k]=x; points[k+1]=y;
     const lat=grid.lat+y/KM_LAT;
-    points[k+2]=Math.abs(lat)<=90.00001 && Math.abs(x/grid.kx)<=180.00001
-      ? elevation([grid.lon+x/grid.kx,lat]) : NaN;
+    const point=[grid.lon+x/grid.kx,lat];
+    const sea=detail?.sea?.(point);
+    const z=Math.abs(lat)<=90.00001 && Math.abs(x/grid.kx)<=180.00001
+      ? elevation(point,sea) : NaN;
+    points[k+2]=z;
+    if (sea && z===0) points[k+10]=1;
+    else if (detail?.previous && Number.isFinite(z)) {
+      const old=detail.previous(point);
+      if (Number.isFinite(old)) {
+        points[k+9]=old-z;
+        if (Math.abs(old-z)>.05) morph=true;
+      }
+    }
     points[k+3]=points[k+4]=points[k+5]=1;
+  }
+  function slope(a,b,dx) {
+    const dz=points[b*11+2]-points[a*11+2];
+    return Number.isFinite(dz) && dx ? -dz/dx : 0;
   }
   for (let j=0;j<n;j++) for (let i=0;i<n;i++) {
     const k=(j*n+i)*11;
-    const slope=(a,b,dx)=>{
-      const dz=points[b*11+2]-points[a*11+2];
-      return Number.isFinite(dz) && dx ? -dz/dx : 0;
-    };
     const left=Math.max(0,i-1),right=Math.min(n-1,i+1),south=Math.max(0,j-1),north=Math.min(n-1,j+1);
     points[k+6]=slope(j*n+left,j*n+right,(right-left)*width/subdivisions*1000);
     points[k+7]=slope(south*n+i,north*n+i,(north-south)*height/subdivisions*1000);
@@ -1288,33 +1394,45 @@ export function terrainMesh(grid,elevation,subdivisions,indexed=false) {
   // The two triangles in neighbouring cells share positions, UVs and normals.
   // Keep the expanded triangle list for the software renderer.
   const indices=indexed && count<=65535 ? new Uint16Array(subdivisions*subdivisions*6) : null;
+  const reversed=detail && indices ? new Uint8Array(count) : null;
   const terrain=indices ? points : new Float32Array(subdivisions*subdivisions*6*11);
   let at=0;
   for (let j=0;j<n-1;j++) for (let i=0;i<n-1;i++) {
     const a=j*n+i,b=a+1,c=a+n,d=c+1;
     if (!Number.isFinite(points[a*11+2]) || !Number.isFinite(points[b*11+2]) ||
         !Number.isFinite(points[c*11+2]) || !Number.isFinite(points[d*11+2])) continue;
-    if (indices) {
+    // Prefer the shallower diagonal in steep cells. This prevents a single
+    // high sample from forming a long, artificial ridge across a valley.
+    if (reversed && Math.abs(points[b*11+2]-points[c*11+2])<Math.abs(points[a*11+2]-points[d*11+2])) {
+      reversed[a]=1;
+      indices[at++]=a; indices[at++]=b; indices[at++]=c;
+      indices[at++]=b; indices[at++]=d; indices[at++]=c;
+    } else if (indices) {
       indices[at++]=a; indices[at++]=b; indices[at++]=d;
       indices[at++]=a; indices[at++]=d; indices[at++]=c;
     } else {
       for (const v of [a,b,d,a,d,c]) { terrain.set(points.subarray(v*11,v*11+11),at); at+=11; }
     }
   }
-  function heightAt([lon,lat]) {
+  const vertexHeight=(v,t)=>points[v*11+2]+t*points[v*11+9];
+  function heightAt([lon,lat],remaining=0) {
     const x=((lon-grid.lon)*grid.kx/width+.5)*subdivisions;
     const y=((lat-grid.lat)*KM_LAT/height+.5)*subdivisions;
     if (x<0 || y<0 || x>subdivisions || y>subdivisions) return NaN;
     const i=Math.min(subdivisions-1,Math.floor(x)), j=Math.min(subdivisions-1,Math.floor(y));
     const fromWest=x-i, fromSouth=y-j, index=j*n+i;
-    const [sw,se,nw,ne]=[index,index+1,index+n,index+n+1].map(v=>points[v*11+2]);
-    if (![sw,se,nw,ne].every(Number.isFinite)) return NaN;
+    const sw=vertexHeight(index,remaining),se=vertexHeight(index+1,remaining);
+    const nw=vertexHeight(index+n,remaining),ne=vertexHeight(index+n+1,remaining);
+    if (!Number.isFinite(sw+se+nw+ne)) return NaN;
     // Match the diagonal used by the two rendered triangles.
+    if (reversed?.[index]) return fromWest+fromSouth<=1
+      ? sw+(se-sw)*fromWest+(nw-sw)*fromSouth
+      : ne+(nw-ne)*(1-fromWest)+(se-ne)*(1-fromSouth);
     return fromWest>=fromSouth
       ? sw+(se-sw)*fromWest+(ne-se)*fromSouth
       : sw+(nw-sw)*fromSouth+(ne-nw)*fromWest;
   }
-  return {vertices:indices ? terrain : terrain.subarray(0,at),indices:indices?.subarray(0,at),heightAt};
+  return {vertices:indices ? terrain : terrain.subarray(0,at),indices:indices?.subarray(0,at),heightAt,morph};
 }
 
 // A whole trail is outside only if every node is beyond the same frustum

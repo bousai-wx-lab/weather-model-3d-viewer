@@ -3,14 +3,14 @@ import { drawSkyHero } from './volume-sky-hero.js?v=flight-4';
 import { drawBird } from './volume-bird.js?v=stable-eagle-1';
 import { oceanGrid } from './volume-cloud-patterns.js?v=cloud-profiles-v22';
 import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=flight-smooth-1';
-import { canvasGraphics } from './volume-canvas.js?v=flight-quality-1';
-import { createPlaceLabels } from './volume-labels.js?v=flight-quality-1';
-import { groundLineOpacity,createGroundLineOverlay,createGroundImagery,groundMap,loadElevation,pressureOverlay } from './volume-ground.js?v=flight-quality-1';
+import { canvasGraphics } from './volume-canvas.js?v=flight-detail-1';
+import { createPlaceLabels } from './volume-labels.js?v=flight-detail-1';
+import { groundLineOpacity,createGroundLineOverlay,createGroundImagery,groundMap,loadElevation,pressureOverlay,createSeaMask } from './volume-ground.js?v=flight-detail-1';
 import { camera } from './volume-ground-cpu.js?v=cloud-steady-v15';
 import { createVolumeCoast } from './volume-coast.js?v=3d-japan-coast';
 import { elementScale, gridSample } from './layers.js?v=gsm-native-times';
 import { atHeight, cameraPosition, clamp, columnAt, groundIntersection, earthRadius, KM_LAT, kmLongitude, sunDirection, volumeGrid } from './volume-data.js?v=flight-quality-1';
-import { amedasGeometry, baseImage, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=flight-quality-1';
+import { amedasGeometry, baseImage, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=flight-detail-1';
 import { createWindColors, horizontalThreshold, tipDefaults, windStride } from './volume-wind-colors.js?v=wind-vertical-v29';
 
 const phases = elementScale('precipitation_phase');
@@ -55,16 +55,20 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   const qualityControl=get('quality');
   let quality,bird=null;
   try { quality=window.localStorage.getItem(qualityKey); } catch { /* Storage may be disabled. */ }
-  if (quality!=='high' && quality!=='light') quality=phone.matches ? 'light' : 'high';
+  // Existing installations called today's normal detail level "high".
+  if (quality==='high') quality='normal';
+  const qualityModes=['light','normal','ultra'];
+  if (!qualityModes.includes(quality)) quality=phone.matches ? 'light' : 'normal';
   qualityControl.querySelector('input[value="'+quality+'"]').checked=true;
   qualityControl.onchange=event=>{
     const value=event.target.value;
-    if (value!=='high' && value!=='light') return;
+    if (!qualityModes.includes(value)) return;
     quality=value;
     try { window.localStorage.setItem(qualityKey,quality); } catch { /* Keep the choice for this page. */ }
     if (bird) applyFlightQuality();
   };
   function lightFlight() { return !!bird && quality==='light'; }
+  function detailedFlight() { return !!bird && quality==='ultra'; }
   let lastReadout=0;
   const borders=createGroundLineOverlay(canvas,renderedHeight);
   const coastline=createGroundLineOverlay(canvas,renderedHeight);
@@ -132,14 +136,29 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const sun=view.sun;
     get('sun-info').textContent=sun ? context.formatTime(ms)+' JST · 方位 '+Math.round((Math.atan2(sun[0],sun[1])*deg+360)%360)+'° · 高度 '+(Math.asin(sun[2])*deg).toFixed(1)+'°' : '';
   }
-  function surfaceHeight(point) {
+  function measuredHeight(point,sea=scene?.sea?.(point),mesh) {
     for (const band of scene?.bands ?? []) {
-      const h=band.dem?.(point);
+      if (mesh && band.index>mesh.index && (!sea || band.dem?.zoom>=10 || band.previousDem?.zoom>=10)) {
+        mesh.widestSource=Math.max(mesh.widestSource,band.index);
+      }
+      const h=sea && band.dem?.zoom<10 ? NaN : band.dem?.(point,sea);
       if (Number.isFinite(h)) return h;
-      const retained=band.previousDem?.(point);
+      const retained=sea && band.previousDem?.zoom<10 ? NaN : band.previousDem?.(point,sea);
       if (Number.isFinite(retained)) return retained;
     }
+    if (sea) return 0;
     return data ? gridSample(data.surfaceGrid,point)(data.elevation) : NaN;
+  }
+  function surfaceHeight(point) {
+    const height=measuredHeight(point);
+    const near=scene?.bands[0];
+    if (!scene?.detailed || !(near?.pendingTerrain || near?.remaining)) return height;
+    // Don't move the eye up to a summit that has not appeared yet. Resolve
+    // the underlying DEM and the visible triangle together, then use the
+    // higher of the two for contact as usual.
+    const old=near.pendingTerrain ? near.terrainHeight(point) : near.terrainHeight(point,1);
+    if (!Number.isFinite(old)) return height;
+    return near.pendingTerrain ? old : height+(old-height)*near.remaining;
   }
   function renderedHeight(point) {
     for (const band of scene?.bands ?? []) {
@@ -179,6 +198,9 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       if (Number.isFinite(terrain)) view.focusHeight=Math.max(view.focusHeight,terrain+2+lift);
     }
     view.near=Math.max(clamp(agl/1e6,.0005,.012),view.distance*(.04/2.15));
+    // A sub-metre near plane wastes most of the depth precision at cruise
+    // height. Keep the near plane close to the eye on approach and landing.
+    if (scene?.detailed && eye) view.near=Math.max(view.near,Math.min(.04,agl*view.exaggeration/40000));
   }
   function stopGround() {
     if (!scene) return;
@@ -269,7 +291,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       const changes=band.changes;
       band.changes=null;
       if (scene?.bands.includes(band)) {paintGround(band,changes);refresh();}
-    },160);
+    },scene?.detailed ? 240 : 160);
   }
   function mapStatus() {
     if (!scene) return;
@@ -283,7 +305,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (!scene) return;
     const style=get('map').value;
     scene.mapStyle=style;
-    imagery.beginFrame();
+    imagery.beginFrame(scene.detailed);
     for (const band of scene.bands) {
       if (band.index>=limit) break;
       band.imagery?.abort();
@@ -354,7 +376,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   function render() {
     if (dialog.open && graphics) {
       const refining=graphics.render(view,grid,layers,elapsed,scene?.bands,data?.overview,
-        get('map').value==='aerial',bird?.state==='flying',lightFlight(),scene?.windPending && flow?.grid);
+        get('map').value==='aerial',bird?.state==='flying',lightFlight(),scene?.windPending && flow?.grid,
+        scene?.detailed,get('pressure').checked);
       if (refining) redraw=true;
       if (scene?.windPending==='ground') {
         scene.windPending='wind';
@@ -385,6 +408,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const waiting=bird?.state==='flying' && graphics?.busy?.();
     if (!waiting && (redraw || (movingWeather && now-last >= 1000/30-.5))) {
       redraw=false;
+      if (scene?.detailed) refineTerrain(now);
       const flyingPhone=phone.matches && bird?.state==='flying';
       if (cameraReadoutPending && (!flyingPhone || now-lastReadout>=100)) {
         lastReadout=now;
@@ -831,11 +855,47 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   function refocusTerrain() {
     // A change of DEM or mesh should not move the aircraft vertically.
     // Preserve the flight altitude, subject to the new ground clearance.
-    if (bird?.state==='flying' && Number.isFinite(view.focusHeight)) {
+    if ((bird?.state==='flying' || (scene?.detailed && bird?.state!=='landed')) && Number.isFinite(view.focusHeight)) {
       const ground=surfaceHeight([view.lon,view.lat]) || 0;
       setEyeHeight(Math.max(2,view.focusHeight-ground));
     }
     focusHeight();
+  }
+  // Capture only the samplers needed during the synchronous mesh build.
+  // Newly exposed ground starts at the previous wider ring's visible height.
+  function oldSurface() {
+    if (!scene?.detailed || graphics.software) return;
+    const samples=scene.bands.slice(0,-1).map(b=>b.terrainHeight);
+    return point=>{
+      for (const sample of samples) {
+        const height=sample(point);
+        if (Number.isFinite(height)) return height;
+      }
+      return NaN;
+    };
+  }
+  function refineTerrain(now) {
+    // Drain at most one finished ring per frame. The terrain colour pass,
+    // cloud depth pass and CPU ground-contact tests use the same blend.
+    const next=scene.bands.find(b=>b.pendingTerrain);
+    if (next) {
+      next.pendingTerrain=false;
+      next.uploadTerrain(next.terrainHeight);
+      redraw=true;
+    }
+    let changed=!!next;
+    for (const band of scene.bands) {
+      if (!band.remaining) continue;
+      band.remaining=1-ease(0,540,now-band.started);
+      changed=true;
+      if (band.remaining) redraw=true;
+      else if (get('amedas').checked && stations) uploadAmedas(band);
+    }
+    if (changed) {
+      borders.invalidateTerrain(); coastline.invalidateTerrain(); places.invalidate();
+      refocusTerrain();
+      cameraReadoutPending=true;
+    }
   }
   function prepareBand(target,index,g,size,weather,inner,previousDem,world=false) {
     const map=groundMap(g,size);
@@ -847,28 +907,47 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     image.width=image.height=size;
     const band={grid:g,index,map,fallback,image,previousDem,weather,inner,counts:{}};
     target.bands[index]=band;
-    const elevation=world ? ()=>0 : point=>surfaceHeight(point)||0;
+    const elevation=world ? ()=>0 : (point,sea)=>measuredHeight(point,sea,target.detailed && band)||0;
     // Never replace the measured near mesh with the coarse starting mesh
     // while waiting for tiles along the leading edge.
-    function uploadTerrain() {
+    function uploadTerrain(previous) {
       // Preserve the near and adjoining meshes used for ground contact.
       const distant=lightFlight() && index>=2;
-      const subdivisions=graphics.software ? (world ? 80 : index===0 ? 72 : 32)
+      let subdivisions=graphics.software ? (world ? 80 : index===0 ? 72 : 32)
         : world ? (distant ? 80 : 128) : index===0 ? 144 : distant ? 40 : 64;
       const indexed=!graphics.software;
-      const {vertices,indices,heightAt}=terrainMesh(g,elevation,subdivisions,indexed);
-      band.terrainHeight=heightAt;
+      const detailed=target.detailed && !world;
+      if (detailed) subdivisions=indexed ? ([224,160,144,128,96][index] ?? 64) : (index===0 ? 96 : 40);
+      band.subdivisions=subdivisions;
+      const detail=detailed ? {sea:target.sea,previous:indexed && previous} : null;
+      band.widestSource=index;
+      const {vertices,indices,heightAt,morph}=terrainMesh(g,elevation,subdivisions,indexed,detail);
+      band.remaining=morph ? 1 : 0;
+      if (band.remaining) band.started=performance.now();
+      band.terrainHeight=detailed ? (point,t=band.remaining)=>heightAt(point,t) : heightAt;
       graphics.upload('terrain',vertices,'TRIANGLES',index,indices);
       if (get('amedas').checked && stations) uploadAmedas(band);
     }
     band.uploadTerrain=uploadTerrain;
     if (world) return;
     band.elevation=new AbortController();
-    const {dem,ready}=loadElevation(map,band.elevation.signal,band.previousDem);
+    const {dem,ready}=loadElevation(map,band.elevation.signal,band.previousDem,target.elevations,
+      target.detailed && index<3 ? 1 : 0);
     band.dem=dem;
     if (band.previousDem?.zoom===dem.zoom) band.previousDem=null;
     ready.then(changed=>{
       if (scene!==target || target.bands[index]!==band || !changed) return;
+      if (target.detailed) {
+        band.pendingTerrain=true;
+        // Revisit missing samples filled from this coarser ring, even if
+        // the finer DEM request failed or returned an empty coastal tile.
+        for (let i=0;i<index;i++) {
+          const inner=target.bands[i];
+          if (inner.widestSource>=index) inner.pendingTerrain=true;
+        }
+        refresh();
+        return;
+      }
       places.invalidate();
       uploadTerrain();
       borders.invalidateTerrain();
@@ -891,7 +970,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (bird?.state!=='flying' || !scene || graphics.software || scene.mapStyle!=='aerial') return false;
     const {bands}=scene;
     const ratio=grid.step*(grid.ny-1)/2/detailRadius();
-    if (ratio<.8 || ratio>1.25) return false;
+    if (Math.max(ratio,1/ratio)>(scene.detailed ? 1.6 : 1.25)) return false;
     const kx=kmLongitude(view.lat);
     let limit=1;
     for (;limit<bands.length-1;limit++) {
@@ -902,10 +981,20 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     }
     if (limit>=bands.length-1) return false;
     const previous=bands.map(({map,image})=>({map,image}));
+    const previousHeight=oldSurface();
     for (let i=0;i<limit;i++) {
       const band=bands[i],g=band.grid;
       stopBand(band);
-      const next=volumeGrid(data,view.lon,view.lat,g.step*(g.ny-1)/2,g.ny);
+      // Keep the lattice on the same ridges as it scrolls. A fractional
+      // cell shift would resample every summit, even on cached terrain.
+      let {lon,lat}=view;
+      if (scene.detailed) {
+        const dx=g.step*(g.nx-1)/band.subdivisions/g.kx;
+        const dy=g.step*(g.ny-1)/band.subdivisions/KM_LAT;
+        lon=g.lon+Math.round((lon-g.lon)/dx)*dx;
+        lat=g.lat+Math.round((lat-g.lat)/dy)*dy;
+      }
+      const next=volumeGrid(data,lon,lat,g.step*(g.ny-1)/2,g.ny);
       prepareBand(scene,i,next,band.image.width,true,band.inner,band.dem ?? band.previousDem);
     }
     grid=bands[0].grid;
@@ -913,7 +1002,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     // ring. It samples the native field directly and needs no weather mesh.
     const far=bands.at(-2).grid;
     scene.windDomain=volumeGrid(data,grid.lon,grid.lat,far.step*(far.ny-1)/2,3);
-    for (let i=0;i<limit;i++) bands[i].uploadTerrain();
+    for (let i=0;i<limit;i++) bands[i].uploadTerrain(previousHeight);
     borders.invalidateTerrain(); coastline.invalidateTerrain();
     refocusTerrain(); changeMap(previous,limit);
     places.load(scene);
@@ -927,10 +1016,15 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     return true;
   }
   function nearSize() {
-    return !graphics.software && !lightFlight() && canvas.clientWidth*(devicePixelRatio||1)>700 ? 2048 : 1024;
+    return !graphics.software && !lightFlight() && (detailedFlight() || canvas.clientWidth*(devicePixelRatio||1)>700) ? 2048 : 1024;
   }
   function applyFlightQuality() {
-    if (!scene || scene.light===lightFlight()) return;
+    if (!scene) return;
+    if (scene.detailed!==detailedFlight()) {
+      rebuild(); showStyle();
+      return;
+    }
+    if (scene.light===lightFlight()) return;
     scene.light=lightFlight();
     const near=scene.bands[0],size=nearSize();
     // Only the photograph changes resolution. Retain the same DEM and
@@ -956,6 +1050,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     // Reuse the last measured terrain at the same location while new DEM
     // tiles arrive. Only one previous sampler per band is retained.
     const previousDem=scene?.bands.map(band=>band.dem ?? band.previousDem) ?? [];
+    const detailed=detailedFlight();
+    const previousHeight=detailed && oldSurface();
+    const sea=detailed ? scene?.sea ?? createSeaMask(context.geometry.coast) : null;
+    const elevations=detailed ? scene?.elevations ?? new Map() : null;
     // Preserve geographic coverage across all photo rings, including the
     // middle distance in front of a low flying camera.
     const previousMaps=scene && scene.mapStyle===get('map').value &&
@@ -965,7 +1063,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     graphics.clear();
     const nearRadius=detailRadius();
     grid=volumeGrid(data,view.lon,view.lat,nearRadius);
-    const target={bands:[],light:lightFlight()};
+    const target={bands:[],light:lightFlight(),detailed,sea,elevations};
     scene=target;
     borders.invalidateTerrain();
     coastline.invalidateTerrain();
@@ -977,13 +1075,14 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     // Concentric maps cover the near field at street resolution and the
     // distance at regional resolution. A full sphere fills the far horizon.
     let previous=grid;
-    // Insert an intermediate photo ring without moving the existing regional
-    // layers. This halves the near-to-middle jump in ground pixel size.
+    // At steep relief, the usual jump from 4x to 16x leaves a visibly
+    // angular skyline. Keep doubling through the middle distance.
     const intermediate=get('map').value==='aerial' && !graphics.software;
-    for (let scale=intermediate ? 2 : 4;nearRadius*scale<3500;scale=scale===2 ? 4 : scale*4) {
+    const doubleUntil=detailed && !graphics.software ? 16 : 4;
+    for (let scale=intermediate ? 2 : 4;nearRadius*scale<3500;scale*=scale<doubleUntil ? 2 : 4) {
       const radius=nearRadius*scale;
       const g=volumeGrid(data,grid.lon,grid.lat,radius,17);
-      addBand(g,1024,true,[previous.step*(previous.nx-1)/2,previous.step*(previous.ny-1)/2]);
+      addBand(g,detailed && scale===2 ? 2048 : 1024,true,[previous.step*(previous.nx-1)/2,previous.step*(previous.ny-1)/2]);
       previous=g;
     }
     // Cover the remaining model domain even when the next LOD is very broad.
@@ -995,7 +1094,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     target.windDomain=target.bands.at(-2).grid;
     // Populate all samplers before the first mesh, so missing near samples
     // can use actual wider terrain instead of the forecast model elevation.
-    for (const band of target.bands) band.uploadTerrain();
+    for (const band of target.bands) band.uploadTerrain(previousHeight);
     graphics.upload('sun',[0,0,0,1,.9,.64,0,0,0,0,0],'POINTS');
     refocusTerrain();changeMap(previousMaps);
     previousMaps.length=0;
@@ -1012,7 +1111,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   }
   function detailRadius() {
     // At cruise speed, keep a few seconds of ground in the detailed grid.
-    const travel=bird?.state==='flying' ? bird.speed*2.8 : 0;
+    const travel=detailedFlight() ? bird.speed*2.2 : bird?.state==='flying' ? bird.speed*2.8 : 0;
     return Math.max(view.radius*1.42,travel);
   }
   function needsRecenter(drift,scaleChange) {
@@ -1025,12 +1124,12 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   function prefetchFlight() {
     const near=scene?.bands[0];
     if (!near || scene.mapStyle!=='aerial' || near.ahead || !near.imagery || !AbortSignal.any || bird.edge ||
-        bird.speed<.1 || Math.abs(bird.turn)>.3 || !needsRecenter(.18,Infinity)) return;
+        bird.speed<.1 || Math.abs(bird.turn)>.3 || !needsRecenter(scene.detailed ? .10 : .18,Infinity)) return;
     const radius=grid.step*(grid.ny-1)/2;
-    const [lon,lat]=offsetPoint(0,Math.min(radius*.44,bird.speed*1.1),true);
+    const [lon,lat]=offsetPoint(0,Math.min(radius*(scene.detailed ? .56 : .44),bird.speed*1.1),true);
     const map=groundMap({nx:grid.nx,ny:grid.ny,step:grid.step,kx:kmLongitude(lat),lon,lat},near.image.width);
     near.ahead=true;
-    void imagery.prefetch(map,scene.mapStyle,near.imagery.signal).catch(()=>{ /* Optional look-ahead. */ });
+    void imagery.prefetch(map,scene.mapStyle,near.imagery.signal,scene.elevations,near.map).catch(()=>{ /* Optional look-ahead. */ });
   }
   function updateCameraReadout() {
     updateSun(); mapStatus();
@@ -1808,7 +1907,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       const lat=view.lat+y*step/KM_LAT;
       for (let x=-limit;x<=limit;x++) {
         const point=[view.lon+x*step/kx,lat];
-        const ground=surfaceHeight(point),mesh=renderedHeight(point);
+        const ground=measuredHeight(point),mesh=renderedHeight(point);
         const height=Math.max(Number.isFinite(ground) ? ground : -Infinity,Number.isFinite(mesh) ? mesh : -Infinity);
         if (!Number.isFinite(height)) continue;
         lowest=Math.min(lowest,Number.isFinite(ground) ? ground : mesh);

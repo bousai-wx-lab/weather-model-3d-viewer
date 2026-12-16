@@ -220,7 +220,7 @@ function tileRect(map,tile) {
 export function createGroundImagery() {
   const cache=new Map();
   const ahead=new Map();
-  let preview;
+  let preview,detailed=false;
   // Reserve space for the current near and middle fields. Regional tiles
   // finishing last must not evict the originals under the camera.
   const protectedKeys=new Set();
@@ -228,19 +228,24 @@ export function createGroundImagery() {
     preview?.abort();
     preview=null;
   }
-  function beginFrame() {
+  function beginFrame(detail=false) {
     cancelPrefetch();
     protectedKeys.clear();
+    detailed=detail;
+    trim();
+  }
+  function trim() {
+    const limit=detailed ? 224 : 128;
+    if (cache.size<=limit) return;
+    for (const oldest of cache.keys()) {
+      if (protectedKeys.has(oldest)) continue;
+      cache.get(oldest).image.close(); cache.delete(oldest);
+      if (cache.size<=limit) break;
+    }
   }
   function remember(key,entry) {
     cache.set(key,entry);
-    if (cache.size>128) {
-      for (const oldest of cache.keys()) {
-        if (protectedKeys.has(oldest)) continue;
-        cache.get(oldest).image.close(); cache.delete(oldest);
-        break;
-      }
-    }
+    trim();
   }
   function find(key) {
     const entry=cache.get(key);
@@ -254,15 +259,22 @@ export function createGroundImagery() {
     for (const {image} of ahead.values()) image.close();
     ahead.clear();
   }
-  async function prefetch(map,style,signal) {
+  async function prefetch(map,style,signal,elevations,current) {
     if (style!=='aerial' || signal.aborted) return;
     preview?.abort();
     preview=new AbortController();
     const stop=AbortSignal.any([signal,preview.signal]);
+    if (elevations) {
+      // Prefetch only the leading strip, without duplicating the visible DEM.
+      const zoom=elevationZoom(map,1);
+      const visible=new Set(visibleTiles(current,zoom).map(tile=>tile.key));
+      const next=visibleTiles(map,zoom).filter(tile=>!visible.has(tile.key) && !elevations.has(tile.key));
+      void fillElevation(next.slice(0,4),stop,2**zoom,null,elevations).catch(()=>{});
+    }
     const source=RASTER_STYLES.aerial,prefix=source.path+'/';
     const z=clamp(Math.floor(map.zoom),source.min,source.max);
     const tiles=visibleTiles(map,z).filter(tile=>!protectedKeys.has(prefix+tile.key)
-      && !cache.has(prefix+tile.key)).slice(0,4);
+      && !cache.has(prefix+tile.key)).slice(0,detailed ? 8 : 4);
     const wanted=new Set(tiles.map(tile=>prefix+tile.key));
     for (const [key,{image}] of ahead) {
       if (!wanted.has(key)) { image.close(); ahead.delete(key); }
@@ -285,7 +297,7 @@ export function createGroundImagery() {
     const tiles=visibleTiles(map,z);
     const prefix=source.path+'/';
     for (const tile of tiles) {
-      if (protectedKeys.size>=108) break;
+      if (protectedKeys.size>=(detailed ? 192 : 108)) break;
       protectedKeys.add(prefix+tile.key);
     }
     for (const tile of tiles) {
@@ -369,25 +381,64 @@ export function createGroundImagery() {
   return {beginFrame,paint,prefetch,cancelPrefetch,clear};
 }
 
-// Reuse the decoded samples of overlapping tiles synchronously. Keep only
-// tiles inside the new footprint, never a chain of previous samplers.
-export function loadElevation(map,signal,previous) {
-  const z=clamp(Math.round(map.zoom-Math.log2(map.width/360)),1,14);
+// Index closed land rings once. An offshore gap must not inherit a nearby
+// mountain from a coarse forecast cell. A finer measured island can override it.
+export function createSeaMask(coast) {
+  if (!coast?.length) return null;
+  const rows=new Map();
+  for (const ring of coast) {
+    for (let i=0;i<ring.length;i++) {
+      const [x0,y0]=ring.at(i-1), [x1,y1]=ring[i];
+      if (y0===y1) continue;
+      const edge={x0,y0,y1,slope:(x1-x0)/(y1-y0)};
+      const end=Math.floor(Math.max(y0,y1)*50);
+      for (let row=Math.floor(Math.min(y0,y1)*50);row<=end;row++) {
+        if (!rows.has(row)) rows.set(row,[]);
+        rows.get(row).push(edge);
+      }
+    }
+  }
+  // Mesh vertices arrive in scanline order. Compute intersections once per row.
+  let latitude;
+  const crossings=[];
+  return ([lon,lat])=>{
+    if (latitude!==lat) {
+      latitude=lat;
+      crossings.length=0;
+      const edges=rows.get(Math.floor(lat*50));
+      if (edges) for (const edge of edges) {
+        if ((edge.y0>lat)!==(edge.y1>lat)) crossings.push(edge.x0+(lat-edge.y0)*edge.slope);
+      }
+    }
+    let sea=true;
+    for (const x of crossings) if (lon<x) sea=!sea;
+    return sea;
+  };
+}
+
+function elevationZoom(map,extraZoom) {
+  return clamp(Math.round(map.zoom-Math.log2(map.width/360))+extraZoom,1,14);
+}
+
+// Reuse overlapping tiles synchronously. The detailed flight cache also
+// retains completed tiles from recent footprints and interrupted requests.
+export function loadElevation(map,signal,previous,cache,extraZoom=0) {
+  const z=elevationZoom(map,extraZoom);
   const count=2**z;
   const images=new Map();
   const missing=[];
   for (const tile of visibleTiles(map,z)) {
     const key=tile.y*count+tile.x;
-    const data=previous?.images.get(key);
-    if (previous?.zoom===z && data) images.set(key,data);
+    const data=(previous?.zoom===z && previous.images.get(key)) || cache?.get(tile.key);
+    if (data) images.set(key,data);
     else missing.push(tile);
   }
   const dem=elevationSampler(z,images);
-  const ready=fillElevation(missing,signal,count,images);
+  const ready=fillElevation(missing,signal,count,images,cache);
   return {dem,ready};
 }
 
-async function fillElevation(missing,signal,count,images) {
+async function fillElevation(missing,signal,count,images,cache) {
   if (!missing.length) return false;
   await afterSceneBuild();
   if (signal.aborted) return false;
@@ -396,15 +447,21 @@ async function fillElevation(missing,signal,count,images) {
   canvas.width=canvas.height=256;
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
   await visitTiles(missing,signal,async tile=>{
-    const blob=await rasterBlob(RASTER_ROOT+'dem_png/'+tile.key+'.png',signal);
+    const url=RASTER_ROOT+'dem_png/'+tile.key+'.png';
+    const blob=images ? await rasterBlob(url,signal) : await (await fetchTile(url,signal,'low')).blob();
     const image=await createImageBitmap(blob,{colorSpaceConversion:'none',premultiplyAlpha:'none'});
     try {
       if (signal.aborted || image.width!==256 || image.height!==256) return;
       ctx.clearRect(0,0,256,256); ctx.drawImage(image,0,0);
-      incoming.set(tile.y*count+tile.x,ctx.getImageData(0,0,256,256).data);
+      const pixels=ctx.getImageData(0,0,256,256).data;
+      if (images) incoming.set(tile.y*count+tile.x,pixels);
+      if (cache) {
+        cache.set(tile.key,pixels);
+        if (cache.size>80) cache.delete(cache.keys().next().value);
+      }
     } finally { image.close(); }
-  });
-  if (signal.aborted) return false;
+  },images ? 4 : 1);
+  if (signal.aborted || !images) return false;
   // Switch the camera height samples and the mesh in the same frame.
   for (const [key,data] of incoming) images.set(key,data);
   return incoming.size>0;
@@ -412,6 +469,7 @@ async function fillElevation(missing,signal,count,images) {
 
 function elevationSampler(z,images) {
   const count=2**z, size=count*256;
+  let lastLat,lastY;
   function tile(x,y) {
     if (x<0 || y<0 || x>=size || y>=size) return;
     return images.get(Math.floor(y/256)*count+Math.floor(x/256));
@@ -422,11 +480,15 @@ function elevationSampler(z,images) {
     const n=data[i]*65536+data[i+1]*256+data[i+2];
     return !data[i+3] || n===8388608 ? NaN : (n>8388608?n-16777216:n)*.01;
   }
-  function sample([lon,lat]) {
+  function sample([lon,lat],sea=false) {
     if (!images.size) return NaN;
     const x=xIndex(lon,count)*256-.5;
     if (!(x>-1 && x<size)) return NaN;
-    const y=yIndex(lat,count)*256-.5;
+    if (lat!==lastLat) {
+      lastLat=lat;
+      lastY=yIndex(lat,count)*256-.5;
+    }
+    const y=lastY;
     if (!(y>-1 && y<size)) return NaN;
     const i=Math.floor(x), j=Math.floor(y);
     // One tile lookup suffices except at the last row or column of a tile.
@@ -438,6 +500,12 @@ function elevationSampler(z,images) {
     const c=bottom ? tile(i,j+1) : a;
     const d=bottom ? (right ? tile(i+1,j+1) : c) : b;
     const fx=x-i, fy=y-j;
+    if (sea) {
+      // A single elevated corner must not stretch out over three voids.
+      const nearest=fy<.5 ? (fx<.5 ? a : b) : (fx<.5 ? c : d);
+      if (!nearest) return NaN;
+      if (!Number.isFinite(pixel(nearest,Math.round(x),Math.round(y)))) return 0;
+    }
     let sum=0,total=0,h=pixel(a,i,j),w=(1-fx)*(1-fy);
     if (Number.isFinite(h)) {sum+=w*h;total+=w;}
     h=pixel(b,i+1,j); w=fx*(1-fy);
