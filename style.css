@@ -1298,13 +1298,13 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
 #volume-lock-status { color: var(--accent); }
 #volume-lock-range { font-variant-numeric: tabular-nums; }
 #volume-destination {
-  position: absolute; left: 0; top: 0; pointer-events: none; width: 28px; height: 28px;
-  translate: -50% -50%; border-radius: 50%; border: 2px solid #adfff4;
-  box-shadow: 0 0 0 2px #062c36, inset 0 0 0 2px #062c36, 0 0 12px #83fff777;
+  position: absolute; left: 0; top: 0; pointer-events: none; width: 26px; height: 26px;
+  translate: -50% -50%; border-radius: 50%; border: 1px solid #adfff4;
+  box-shadow: 0 0 0 1px #062c36, inset 0 0 0 1px #062c36, 0 0 6px #83fff74d;
 }
 #volume-destination::before {
-  content: ""; position: absolute; inset: 9px; border-radius: 50%; background: #eafffc;
-  box-shadow: 0 0 0 2px #07323a, 0 -15px #a1ffef, 0 15px #a1ffef, 15px 0 #a1ffef, -15px 0 #a1ffef;
+  content: ""; position: absolute; inset: 10px; border-radius: 50%; background: #eafffc;
+  box-shadow: 0 0 0 1px #07323a, 0 -13px #a1ffef, 0 13px #a1ffef, 13px 0 #a1ffef, -13px 0 #a1ffef;
 }
 @media (max-width: 960px) {
   #volume-dialog[data-bird] .volume-site { grid-template-columns: minmax(0,auto) auto; }

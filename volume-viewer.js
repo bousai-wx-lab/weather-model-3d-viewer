@@ -1600,7 +1600,9 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (bird.state==='flying') { birdState('paused'); cameraChanged(); }
   }
   canvas.addEventListener('pointerleave',e=>{
-    if (!directPointer(e) && bird?.contact==null) pauseBird();
+    if (directPointer(e) || bird?.state!=='flying' || bird.contact!=null) return;
+    bird.tapStart=null;
+    if (!bird.destination && !pauseMenu.open && !displaySettingsOpen()) steerAt(e.clientX,e.clientY,true);
   });
   function cancelFlightContact(e) {
     if (!bird || padPointer!==null || (directPointer(e) && bird.contact!==e.pointerId)) return;
@@ -1612,7 +1614,16 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (bird?.contact===e.pointerId) cancelFlightContact(e);
   });
   window.addEventListener('blur',pauseBird);
-  document.addEventListener('visibilitychange',()=>{ if (document.hidden) pauseBird(); });
+  function resumeLockedFlight() {
+    // A tab change affects visibility, while an app switch may only change focus.
+    if (!document.hidden && document.hasFocus() && bird?.state==='paused' &&
+        bird.destination && !pauseMenu.open && !displaySettingsOpen()) resumeCourse();
+  }
+  window.addEventListener('focus',resumeLockedFlight);
+  document.addEventListener('visibilitychange',()=>{
+    if (document.hidden) pauseBird();
+    else resumeLockedFlight();
+  });
   function steer(x,y,mouse=false) {
     if (pauseMenu.open) return;
     // A circular dead zone preserves the bearing even close to the axes.
@@ -1711,7 +1722,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   };
   function steerAt(x,y,mouse) {
     const r=canvas.getBoundingClientRect();
-    steer(2*(x-r.left)/r.width-1,1-2*(y-r.top)/r.height,mouse);
+    const right=2*(x-r.left)/r.width-1;
+    const up=1-2*(y-r.top)/r.height;
+    // A mouse leaving the map keeps the stick at the edge it crossed.
+    steer(mouse ? clamp(right,-1,1) : right,mouse ? clamp(up,-1,1) : up,mouse);
   }
   function steerBird(e) {
     if (pauseMenu.open || displaySettingsOpen() || padPointer!==null) return;
@@ -1776,10 +1790,41 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
         Math.hypot(start.x-e.clientX,start.y-e.clientY)>12) return;
     if (start.resume) resumeCourse();
     else if (bird.state==='landed') takeOff();
-    else if (performance.now()>=bird.launchGuard && start.destination===bird.destination) {
+    else if (!bird.launchClimb && performance.now()>=bird.launchGuard && start.destination===bird.destination) {
       toggleDestination(e,start.ray ? flightPoint(start.ray) : null);
     }
   });
+  function mountainTakeoffAltitude() {
+    // Use the same elevation sources as ground contact. Sample a 3 km
+    // circle at 150 m intervals once at takeoff, including across ridges.
+    const radius=3,step=.15,samples=Math.round(radius/step);
+    const kx=kmLongitude(view.lat);
+    let lowest=Infinity,highest=-Infinity;
+    for (let y=-samples;y<=samples;y++) {
+      const limit=Math.floor(Math.sqrt(samples*samples-y*y));
+      const lat=view.lat+y*step/KM_LAT;
+      for (let x=-limit;x<=limit;x++) {
+        const point=[view.lon+x*step/kx,lat];
+        const ground=surfaceHeight(point),mesh=renderedHeight(point);
+        const height=Math.max(Number.isFinite(ground) ? ground : -Infinity,Number.isFinite(mesh) ? mesh : -Infinity);
+        if (!Number.isFinite(height)) continue;
+        lowest=Math.min(lowest,height);
+        highest=Math.max(highest,height);
+      }
+    }
+    return highest-lowest>=100 ? highest+100 : null;
+  }
+  function climbOnTakeoff(dt) {
+    const climb=bird.launchClimb;
+    climb.elapsed+=dt;
+    const progress=ease(0,1.8,climb.elapsed);
+    const ground=surfaceHeight([view.lon,view.lat]) || 0;
+    const altitude=climb.start+(climb.target-climb.start)*progress;
+    setEyeHeight(Math.max(2,altitude-ground));
+    bird.climb=progress<1 ? 1 : 0;
+    if (progress===1) bird.launchClimb=null;
+    cameraChanged();
+  }
   function takeOff() {
     if (bird.state!=='landed') return;
     bird.tapStart=null;
@@ -1790,7 +1835,9 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     bird.landing=-1;
     bird.launch=0;
     bird.speed=0;
-    bird.boost=timing[avatar.value].launch*.7;
+    const target=mountainTakeoffAltitude();
+    bird.launchClimb=target!==null && target>view.focusHeight ? {start:view.focusHeight,target,elapsed:0} : null;
+    bird.boost=bird.launchClimb ? 0 : timing[avatar.value].launch*.7;
     bird.heldSlope=null;
     bird.rise=0;
     bird.x=bird.y=bird.turn=bird.bank=bird.climb=bird.approach=0;
@@ -1970,7 +2017,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       // Cap travel across a slow frame, but measure steering in real seconds.
       const steeringTime=Math.max(0,(now-bird.steerTime)/1000);
       bird.steerTime=now;
-      if (move>0) flyStep(move,steeringTime);
+      if (move>0) {
+        if (bird.launchClimb) climbOnTakeoff(move);
+        else flyStep(move,steeringTime);
+      }
     }
     const landed=bird.state==='landed', flying=bird.state==='flying';
     if (flying || landed) {
