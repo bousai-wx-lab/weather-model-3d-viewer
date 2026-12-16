@@ -214,9 +214,30 @@ function tileRect(map,tile) {
   if (width>0 && height>0) return {x,y,width,height};
 }
 
+// A 4K canvas can cover almost 300 source tiles. Give the whole footprint
+// a base photograph and spend the remaining requests on the flight path.
+// The same selection also drives look-ahead, so speculation pays off after
+// a recenter even where the requested zoom exceeds the survey resolution.
+function flightTiles(map,z,heading) {
+  const tiles=visibleTiles(map,z);
+  const east=-Math.sin(heading),south=-Math.cos(heading);
+  const score=tile=>{
+    const [x,y]=map.pixel([(tile.west+tile.east)/2,(tile.north+tile.south)/2]);
+    const dx=x/map.width-.5,dy=y/map.height-.5;
+    const along=dx*east+dy*south-.19,across=dx*south-dy*east;
+    return along*along+.85*across*across;
+  };
+  const ranked=tiles.map(tile=>({tile,distance:score(tile)}))
+    .sort((a,b)=>a.distance-b.distance).map(item=>item.tile);
+  if (ranked.length<=96) return {base:ranked,sharp:[],zoom:z};
+  let zoom=z;
+  let base;
+  do { base=visibleTiles(map,--zoom); } while (base.length>88 && zoom>RASTER_STYLES.aerial.min);
+  return {base,sharp:ranked.slice(0,Math.min(96,160-base.length)),zoom};
+}
+
 // Keep original decoded tiles, so repeated camera moves never resample a
-// resampled image. Reserve at most 1 MiB separately for the flight path so
-// speculative requests never evict tiles from the 32 MiB display cache.
+// resampled image. Separate look-ahead (at most 4 MiB) from display tiles.
 export function createGroundImagery() {
   const cache=new Map();
   const ahead=new Map();
@@ -259,7 +280,7 @@ export function createGroundImagery() {
     for (const {image} of ahead.values()) image.close();
     ahead.clear();
   }
-  async function prefetch(map,style,signal,elevations,current) {
+  async function prefetch(map,style,signal,elevations,current,heading) {
     if (style!=='aerial' || signal.aborted) return;
     preview?.abort();
     preview=new AbortController();
@@ -269,12 +290,17 @@ export function createGroundImagery() {
       const zoom=elevationZoom(map,1);
       const visible=new Set(visibleTiles(current,zoom).map(tile=>tile.key));
       const next=visibleTiles(map,zoom).filter(tile=>!visible.has(tile.key) && !elevations.has(tile.key));
-      void fillElevation(next.slice(0,4),stop,2**zoom,null,elevations).catch(()=>{});
+      void fillElevation(next.slice(0,6),stop,2**zoom,null,elevations).catch(()=>{});
     }
     const source=RASTER_STYLES.aerial,prefix=source.path+'/';
     const z=clamp(Math.floor(map.zoom),source.min,source.max);
-    const tiles=visibleTiles(map,z).filter(tile=>!protectedKeys.has(prefix+tile.key)
-      && !cache.has(prefix+tile.key)).slice(0,detailed ? 8 : 4);
+    const unseen=tile=>!protectedKeys.has(prefix+tile.key) && !cache.has(prefix+tile.key);
+    let tiles;
+    if (detailed && Number.isFinite(heading)) {
+      const {base,sharp}=flightTiles(map,z,heading);
+      const coarse=base.filter(unseen);
+      tiles=[...coarse.slice(0,4),...sharp.filter(unseen),...coarse.slice(4)].slice(0,16);
+    } else tiles=visibleTiles(map,z).filter(unseen).slice(0,detailed ? 8 : 4);
     const wanted=new Set(tiles.map(tile=>prefix+tile.key));
     for (const [key,{image}] of ahead) {
       if (!wanted.has(key)) { image.close(); ahead.delete(key); }
@@ -287,20 +313,22 @@ export function createGroundImagery() {
       const image=await createImageBitmap(blob);
       if (stop.aborted || cache.has(key) || image.width!==256 || image.height!==256) image.close();
       else ahead.set(key,{image,source:tile});
-    },1);
+    },detailed ? 2 : 1);
   }
-  async function paint(map,style,ctx,signal,changed) {
+  async function paint(map,style,ctx,signal,changed,heading) {
     let source=RASTER_STYLES[style];
     if (!source) return false;
     if (style==='terrain' && map.zoom<4) source=RASTER_STYLES.shade;
-    const z=clamp(Math.floor(map.zoom),source.min,source.max);
-    const tiles=visibleTiles(map,z);
+    const requested=clamp(Math.floor(map.zoom),source.min,source.max);
+    const {base:tiles,sharp,zoom:z}=detailed && style==='aerial' && Number.isFinite(heading)
+      ? flightTiles(map,requested,heading) : {base:visibleTiles(map,requested),sharp:[],zoom:requested};
+    const wanted=sharp.length ? tiles.concat(sharp) : tiles;
     const prefix=source.path+'/';
-    for (const tile of tiles) {
+    for (const tile of wanted) {
       if (protectedKeys.size>=(detailed ? 192 : 108)) break;
       protectedKeys.add(prefix+tile.key);
     }
-    for (const tile of tiles) {
+    for (const tile of wanted) {
       const key=prefix+tile.key,entry=ahead.get(key);
       if (!entry) continue;
       ahead.delete(key);
@@ -356,6 +384,25 @@ export function createGroundImagery() {
         if (drawDetails(tile)) received=true;
       }
     }
+    if (sharp.length) {
+      // Interleave one detail download with two base tiles. Register its
+      // parent before the first await, so a late base response always
+      // redraws any finer original that has already arrived.
+      const scale=2**(requested-z);
+      const coarse=missing.splice(0);
+      let i=0;
+      for (const tile of sharp) {
+        const key=prefix+tile.key;
+        if (cache.has(key)) continue;
+        const parent=z+'/'+Math.floor(tile.x/scale)+'/'+Math.floor(tile.y/scale);
+        if (!details.has(parent)) details.set(parent,[]);
+        details.get(parent).unshift(key);
+        if (i<coarse.length) missing.push(coarse[i++]);
+        if (i<coarse.length) missing.push(coarse[i++]);
+        missing.push(tile);
+      }
+      missing.push(...coarse.slice(i));
+    }
     if (missing.length) await afterSceneBuild();
     await visitTiles(missing,signal,async tile=>{
       const key=prefix+tile.key;
@@ -389,8 +436,7 @@ export function createSeaMask(coast) {
   for (const ring of coast) {
     for (let i=0;i<ring.length;i++) {
       const [x0,y0]=ring.at(i-1), [x1,y1]=ring[i];
-      if (y0===y1) continue;
-      const edge={x0,y0,y1,slope:(x1-x0)/(y1-y0)};
+      const edge={x0,y0,x1,y1,slope:y0===y1 ? 0 : (x1-x0)/(y1-y0)};
       const end=Math.floor(Math.max(y0,y1)*50);
       for (let row=Math.floor(Math.min(y0,y1)*50);row<=end;row++) {
         if (!rows.has(row)) rows.set(row,[]);
@@ -401,7 +447,7 @@ export function createSeaMask(coast) {
   // Mesh vertices arrive in scanline order. Compute intersections once per row.
   let latitude;
   const crossings=[];
-  return ([lon,lat])=>{
+  const mask=([lon,lat])=>{
     if (latitude!==lat) {
       latitude=lat;
       crossings.length=0;
@@ -414,6 +460,23 @@ export function createSeaMask(coast) {
     for (const x of crossings) if (lon<x) sea=!sea;
     return sea;
   };
+  // The overview coastline can cut across a bay. Only consult this narrow
+  // corridor for a void pixel in a loaded, high-zoom elevation tile.
+  mask.near=([lon,lat])=>{
+    const limit=4/KM_LAT,cos=Math.cos(lat*radians);
+    const end=Math.floor((lat+limit)*50);
+    for (let j=Math.floor((lat-limit)*50);j<=end;j++) {
+      const edges=rows.get(j);
+      if (!edges) continue;
+      for (const {x0,x1,y0,y1} of edges) {
+        const x=(x0-lon)*cos,y=y0-lat,dx=(x1-x0)*cos,dy=y1-y0;
+        const t=clamp(-(x*dx+y*dy)/(dx*dx+dy*dy || 1),0,1);
+        if ((x+t*dx)**2+(y+t*dy)**2<=limit*limit) return true;
+      }
+    }
+    return false;
+  };
+  return mask;
 }
 
 function elevationZoom(map,extraZoom) {
@@ -480,8 +543,9 @@ function elevationSampler(z,images) {
     const n=data[i]*65536+data[i+1]*256+data[i+2];
     return !data[i+3] || n===8388608 ? NaN : (n>8388608?n-16777216:n)*.01;
   }
-  function sample([lon,lat],sea=false) {
+  function sample(point,sea=false,coast) {
     if (!images.size) return NaN;
+    const [lon,lat]=point;
     const x=xIndex(lon,count)*256-.5;
     if (!(x>-1 && x<size)) return NaN;
     if (lat!==lastLat) {
@@ -500,11 +564,16 @@ function elevationSampler(z,images) {
     const c=bottom ? tile(i,j+1) : a;
     const d=bottom ? (right ? tile(i+1,j+1) : c) : b;
     const fx=x-i, fy=y-j;
-    if (sea) {
+    if (sea || (coast && z>=10)) {
       // A single elevated corner must not stretch out over three voids.
       const nearest=fy<.5 ? (fx<.5 ? a : b) : (fx<.5 ? c : d);
-      if (!nearest) return NaN;
-      if (!Number.isFinite(pixel(nearest,Math.round(x),Math.round(y)))) return 0;
+      if (!nearest && sea) return NaN;
+      if (nearest && !Number.isFinite(pixel(nearest,Math.round(x),Math.round(y)))) {
+        // null distinguishes a shoreline water sample from a missing tile
+        // (NaN) and from valid terrain at exactly sea level (0).
+        if (sea) return 0;
+        if (coast.near(point)) return null;
+      }
     }
     let sum=0,total=0,h=pixel(a,i,j),w=(1-fx)*(1-fy);
     if (Number.isFinite(h)) {sum+=w*h;total+=w;}

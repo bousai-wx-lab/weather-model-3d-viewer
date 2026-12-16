@@ -27,6 +27,7 @@ uniform vec4 profileUV;
 uniform float pixelAngle;
 uniform vec2 meridian, lens;
 uniform vec2 sunlight;
+uniform float detailSun;
 uniform vec3 eye, rightAxis, upAxis, forwardAxis;
 uniform vec4 area, region, localArea;
 uniform float relief, top, rangeKm, strength, light;
@@ -197,6 +198,15 @@ vec4 integrate() {
   float jitter=fract((seed.x+seed.y)*seed.z);
   vec3 colour=vec3(0.);
   float trans=1., last=start;
+  // Build a broad forward-scattering lobe and a tighter silver lining in
+  // the direction of the visible sun. Keep these terms outside the march.
+  vec3 rimLight=vec3(0.);
+  float day=smoothstep(0.,.16,detailSun);
+  if (detailSun>0.) {
+    float mu=max(0.,dot(ray,vec3(sunlight,detailSun)));
+    float phase=.06+.17*pow(mu,6.)+.37*pow(mu,36.);
+    rimLight=phase*mix(vec3(1.,.61,.32),vec3(.98,.965,.94),smoothstep(.03,.48,detailSun));
+  }
   // Radial height cannot fall faster than distance along a unit ray.
   // Invert the spacing curve to omit whole intervals above the local
   // ceiling. Keep the original index, jitter and interval of every hit.
@@ -387,6 +397,24 @@ vec4 integrate() {
       tau*=max(.05,1.+textureWeight*(2.28*granules*detail+1.44*streak));
       radiance*=max(.45,1.+textureWeight*(granules*(.62*detail+.18*edge)+.38*streak));
     }
+    if (detailSun>0. && extinction>.001 && t*metric<220.) {
+      // Probe the same volume beyond the short shadows baked into each
+      // voxel. Trace in physical kilometres, independent of height scaling.
+      float reach=1.6;
+      vec2 sunward=d+reach*sunlight/vec2(max(.1*radius,horizontal),norm);
+      float level=z+reach*detailSun;
+      float sigma=level<top ? 2.8*lookup(sunward,level).a : 0.;
+      float shade=sigma*(sigma+.24)*coverWeight(total);
+      float transmission=exp(-reach*(.73*shade+.27*extinction));
+      // Dense recesses receive cooler diffuse light. Only illuminated,
+      // translucent edges get a strong forward glint. Coverage, sample
+      // position and accumulated optical depth are left unchanged.
+      float thin=1.-smoothstep(.08,1.2,extinction);
+      vec3 reliefLight=mix(vec3(.69,.76,.86),vec3(1.12,1.10,1.06),transmission);
+      vec3 lit=radiance*reliefLight+rimLight*transmission*(.15+.85*thin);
+      float depthFade=1.-smoothstep(50.,220.,t*metric);
+      radiance=mix(radiance,lit,day*depthFade*smoothstep(.001,.035,extinction));
+    }
     float loss=1.-exp(-tau);
     colour+=trans*loss*radiance;
     trans*=1.-loss;
@@ -423,7 +451,7 @@ export function cloudProjection(gl,triangle) {
   }
   const position=gl.getAttribLocation(program,'position');
   const names=['kernel','amount','amountSize','cloudForm','cloudSpace','profileUV','profileEdge','origin','pixelAngle','ground','meridian','lens','sunlight','eye','rightAxis','upAxis','forwardAxis','area','region','localArea',
-    'relief','top','rangeKm','strength','light','worldMap','regionMap','localMap','worldSize','regionSize','localSize'];
+    'relief','top','rangeKm','strength','light','detailSun','worldMap','regionMap','localMap','worldSize','regionSize','localSize'];
   const u=Object.fromEntries(names.map(n=>[n,gl.getUniformLocation(program,n)]));
   let layers=[], next, frame, reference, kernel;
   function allocate(n,box,repeat=false) {
@@ -518,7 +546,7 @@ export function cloudProjection(gl,triangle) {
     }
     return Boolean(next || layers.length<3 || !inside(layers[1],view,.21) || !inside(layers[2],view,.21));
   }
-  function draw(view,image,style,top,light,main,amount,form,space) {
+  function draw(view,image,style,top,light,main,amount,form,space,detailed=false) {
     gl.useProgram(program);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D,image.range);
@@ -553,6 +581,7 @@ export function cloudProjection(gl,triangle) {
     gl.uniform1f(u.pixelAngle,2/(image.height*view.lens));
     const sun=view.sun && view.sun[2]>0 ? view.sun : null;
     gl.uniform2f(u.sunlight,sun?.[0] || 0,sun?.[1] || 0);
+    gl.uniform1f(u.detailSun,detailed && sun ? sun[2] : 0);
     const sy=Math.sin(view.yaw),cy=Math.cos(view.yaw),sp=Math.sin(view.pitch),cp=Math.cos(view.pitch);
     gl.uniform3f(u.rightAxis,cy,sy,0);
     gl.uniform3f(u.upAxis,-sy*sp,cy*sp,cp);

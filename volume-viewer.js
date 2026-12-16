@@ -3,14 +3,14 @@ import { drawSkyHero } from './volume-sky-hero.js?v=flight-4';
 import { drawBird } from './volume-bird.js?v=stable-eagle-1';
 import { oceanGrid } from './volume-cloud-patterns.js?v=cloud-profiles-v22';
 import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=flight-smooth-1';
-import { canvasGraphics } from './volume-canvas.js?v=flight-detail-1';
-import { createPlaceLabels } from './volume-labels.js?v=flight-detail-1';
-import { groundLineOpacity,createGroundLineOverlay,createGroundImagery,groundMap,loadElevation,pressureOverlay,createSeaMask } from './volume-ground.js?v=flight-detail-1';
+import { canvasGraphics } from './volume-canvas.js?v=flight-scenery-1';
+import { createPlaceLabels } from './volume-labels.js?v=flight-scenery-1';
+import { groundLineOpacity,createGroundLineOverlay,createGroundImagery,groundMap,loadElevation,pressureOverlay,createSeaMask } from './volume-ground.js?v=flight-scenery-1';
 import { camera } from './volume-ground-cpu.js?v=cloud-steady-v15';
 import { createVolumeCoast } from './volume-coast.js?v=3d-japan-coast';
 import { elementScale, gridSample } from './layers.js?v=gsm-native-times';
 import { atHeight, cameraPosition, clamp, columnAt, groundIntersection, earthRadius, KM_LAT, kmLongitude, sunDirection, volumeGrid } from './volume-data.js?v=flight-quality-1';
-import { amedasGeometry, baseImage, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=flight-detail-1';
+import { amedasGeometry, baseImage, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=flight-scenery-1';
 import { createWindColors, horizontalThreshold, tipDefaults, windStride } from './volume-wind-colors.js?v=wind-vertical-v29';
 
 const phases = elementScale('precipitation_phase');
@@ -134,6 +134,16 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const ms=Date.parse(time.value)+(Date.now()-clockStart);
     view.sun=get('solar').checked && Number.isFinite(ms) ? sunDirection(ms,view.lon,view.lat) : null;
     const sun=view.sun;
+    if (sun?.[2]>0 && scene?.detailed && scene.mapStyle==='aerial') {
+      // Reuse the ridge sweep over small motions. Refresh after sunrise,
+      // enabling the sun, or a change of about two degrees in its direction.
+      for (const band of scene.bands) {
+        const s=band.terrainSun;
+        if (s!==undefined && (!s || s[2]<=0 || s[0]*sun[0]+s[1]*sun[1]+s[2]*sun[2]<.9994)) {
+          band.pendingTerrain=true;
+        }
+      }
+    }
     get('sun-info').textContent=sun ? context.formatTime(ms)+' JST · 方位 '+Math.round((Math.atan2(sun[0],sun[1])*deg+360)%360)+'° · 高度 '+(Math.asin(sun[2])*deg).toFixed(1)+'°' : '';
   }
   function measuredHeight(point,sea=scene?.sea?.(point),mesh) {
@@ -141,9 +151,11 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       if (mesh && band.index>mesh.index && (!sea || band.dem?.zoom>=10 || band.previousDem?.zoom>=10)) {
         mesh.widestSource=Math.max(mesh.widestSource,band.index);
       }
-      const h=sea && band.dem?.zoom<10 ? NaN : band.dem?.(point,sea);
+      const h=sea && band.dem?.zoom<10 ? NaN : band.dem?.(point,sea,scene.sea);
+      if (h===null) return mesh ? null : 0;
       if (Number.isFinite(h)) return h;
-      const retained=sea && band.previousDem?.zoom<10 ? NaN : band.previousDem?.(point,sea);
+      const retained=sea && band.previousDem?.zoom<10 ? NaN : band.previousDem?.(point,sea,scene.sea);
+      if (retained===null) return mesh ? null : 0;
       if (Number.isFinite(retained)) return retained;
     }
     if (sea) return 0;
@@ -291,7 +303,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       const changes=band.changes;
       band.changes=null;
       if (scene?.bands.includes(band)) {paintGround(band,changes);refresh();}
-    },scene?.detailed ? 240 : 160);
+    },band.image.width>2048 ? 320 : scene?.detailed ? 240 : 160);
   }
   function mapStatus() {
     if (!scene) return;
@@ -326,7 +338,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       }
       if (previous.length && (photo || band.index<3)) carryFlightMap(ctx,band.map,previous,photo);
       // paint() draws cached original pixels before it awaits missing tiles.
-      imagery.paint(band.map,style,ctx,request.signal,rect=>queueGround(band,rect)).then(received=>{
+      const heading=photo && scene.detailed && band.index===0 ? view.yaw : null;
+      imagery.paint(band.map,style,ctx,request.signal,rect=>queueGround(band,rect),heading).then(received=>{
         if (request.signal.aborted) return;
         band.imageryMissing=!received && style!=='simple'; mapStatus();
       });
@@ -334,7 +347,11 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     }
     refresh(); mapStatus();
   }
-  get('map').onchange=()=>changeMap();
+  get('map').onchange=()=>{
+    // Aerial flight uses an additional terrain ring and sunlit relief.
+    if (scene?.detailed && (scene.mapStyle==='aerial')!==(get('map').value==='aerial')) rebuild();
+    else changeMap();
+  };
   const redrawGround=()=>{scene?.bands.forEach(band=>paintGround(band));refresh();};
   get('pressure').onchange=()=>{
     get('pressure-settings').hidden=!get('pressure').checked;
@@ -886,7 +903,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     let changed=!!next;
     for (const band of scene.bands) {
       if (!band.remaining) continue;
-      band.remaining=1-ease(0,540,now-band.started);
+      band.remaining=1-ease(0,band.duration,now-band.started);
       changed=true;
       if (band.remaining) redraw=true;
       else if (get('amedas').checked && stations) uploadAmedas(band);
@@ -907,7 +924,11 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     image.width=image.height=size;
     const band={grid:g,index,map,fallback,image,previousDem,weather,inner,counts:{}};
     target.bands[index]=band;
-    const elevation=world ? ()=>0 : (point,sea)=>measuredHeight(point,sea,target.detailed && band)||0;
+    const fine=target.detailed && small && !world;
+    const elevation=world ? ()=>0 : (point,sea)=>{
+      const height=measuredHeight(point,sea,target.detailed && band);
+      return height===null ? null : height || 0;
+    };
     // Never replace the measured near mesh with the coarse starting mesh
     // while waiting for tiles along the leading edge.
     function uploadTerrain(previous) {
@@ -917,13 +938,23 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
         : world ? (distant ? 80 : 128) : index===0 ? 144 : distant ? 40 : 64;
       const indexed=!graphics.software;
       const detailed=target.detailed && !world;
-      if (detailed) subdivisions=indexed ? ([224,160,144,128,96][index] ?? 64) : (index===0 ? 96 : 40);
+      if (detailed) {
+        // Leave headroom below the 16-bit index limit, even on the first ring.
+        const rings=fine && target.largePhoto ? [248,208,184,160,128] : [224,160,144,128,96];
+        subdivisions=indexed ? (rings[index] ?? 64) : (index===0 ? 96 : 40);
+      }
       band.subdivisions=subdivisions;
-      const detail=detailed ? {sea:target.sea,previous:indexed && previous} : null;
+      const detail=detailed ? {sea:target.sea,previous:indexed && previous,
+        sun:fine && get('solar').checked ? view.sun : null} : null;
+      if (fine) band.terrainSun=detail.sun;
       band.widestSource=index;
       const {vertices,indices,heightAt,morph}=terrainMesh(g,elevation,subdivisions,indexed,detail);
       band.remaining=morph ? 1 : 0;
-      if (band.remaining) band.started=performance.now();
+      if (band.remaining) {
+        band.started=performance.now();
+        // Let the skyline settle over a longer interval than nearby ground.
+        band.duration=fine ? 540+Math.min(4,index)*80 : 540;
+      }
       band.terrainHeight=detailed ? (point,t=band.remaining)=>heightAt(point,t) : heightAt;
       graphics.upload('terrain',vertices,'TRIANGLES',index,indices);
       if (get('amedas').checked && stations) uploadAmedas(band);
@@ -932,7 +963,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (world) return;
     band.elevation=new AbortController();
     const {dem,ready}=loadElevation(map,band.elevation.signal,band.previousDem,target.elevations,
-      target.detailed && index<3 ? 1 : 0);
+      target.detailed && index<(fine && target.largePhoto ? 4 : 3) ? 1 : 0);
     band.dem=dem;
     if (band.previousDem?.zoom===dem.zoom) band.previousDem=null;
     ready.then(changed=>{
@@ -1016,6 +1047,11 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     return true;
   }
   function nearSize() {
+    // A single 4096² RGBA surface is 64 MiB before GPU copies. Reserve it
+    // for a large flight display with room for the previous photograph.
+    if (detailedFlight() && !graphics.software && get('map').value==='aerial' &&
+        !phone.matches && graphics.maxTextureSize>=4096 && (navigator.deviceMemory ?? 8)>=8 &&
+        canvas.clientWidth*Math.min(devicePixelRatio || 1,2)>=1600) return 4096;
     return !graphics.software && !lightFlight() && (detailedFlight() || canvas.clientWidth*(devicePixelRatio||1)>700) ? 2048 : 1024;
   }
   function applyFlightQuality() {
@@ -1063,7 +1099,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     graphics.clear();
     const nearRadius=detailRadius();
     grid=volumeGrid(data,view.lon,view.lat,nearRadius);
-    const target={bands:[],light:lightFlight(),detailed,sea,elevations};
+    const size=nearSize();
+    const target={bands:[],light:lightFlight(),detailed,sea,elevations,largePhoto:size>2048};
     scene=target;
     borders.invalidateTerrain();
     coastline.invalidateTerrain();
@@ -1071,7 +1108,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       const index=target.bands.length;
       prepareBand(target,index,g,size,weather,inner,previousDem[index],world);
     }
-    addBand(grid,nearSize(),true);
+    addBand(grid,size,true);
     // Concentric maps cover the near field at street resolution and the
     // distance at regional resolution. A full sphere fills the far horizon.
     let previous=grid;
@@ -1126,10 +1163,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (!near || scene.mapStyle!=='aerial' || near.ahead || !near.imagery || !AbortSignal.any || bird.edge ||
         bird.speed<.1 || Math.abs(bird.turn)>.3 || !needsRecenter(scene.detailed ? .10 : .18,Infinity)) return;
     const radius=grid.step*(grid.ny-1)/2;
-    const [lon,lat]=offsetPoint(0,Math.min(radius*(scene.detailed ? .56 : .44),bird.speed*1.1),true);
+    const [lon,lat]=offsetPoint(0,Math.min(radius*(scene.detailed ? .64 : .44),bird.speed*(scene.detailed ? 1.45 : 1.1)),true);
     const map=groundMap({nx:grid.nx,ny:grid.ny,step:grid.step,kx:kmLongitude(lat),lon,lat},near.image.width);
     near.ahead=true;
-    void imagery.prefetch(map,scene.mapStyle,near.imagery.signal,scene.elevations,near.map).catch(()=>{ /* Optional look-ahead. */ });
+    void imagery.prefetch(map,scene.mapStyle,near.imagery.signal,scene.elevations,near.map,view.yaw).catch(()=>{ /* Optional look-ahead. */ });
   }
   function updateCameraReadout() {
     updateSun(); mapStatus();
@@ -2106,6 +2143,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     bird.last=now;
     const duration=timing[avatar.value];
     if (bird.state==='flying' && dt) {
+      if (scene?.detailed && !reduceMotion.matches) view.waterTime=(view.waterTime || 0)+dt;
       let move=dt;
       if (bird.launch>=0) {
         const previous=bird.launch;

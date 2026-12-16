@@ -1,5 +1,5 @@
 import { cloudSpace, cloudSpaceGLSL } from './volume-cloud-space.js?v=cloud-profiles-v22';
-import { cloudProjection, coverGLSL } from './volume-reprojection.js?v=flight-smooth-1';
+import { cloudProjection, coverGLSL } from './volume-reprojection.js?v=flight-scenery-1';
 import { cloudScheduler } from './volume-gpu.js?v=flight-smooth-1';
 import { gradientDirections } from './volume-clouds.js?v=flight-smooth-1';
 import { camera } from './volume-ground-cpu.js?v=cloud-steady-v15';
@@ -21,6 +21,8 @@ uniform vec4 camera; // yaw, pitch, view radius in km, vertical exaggeration
 uniform vec2 originDelta, radiansPerKm, meridian, lens, clip, extent;
 varying vec2 localPoint;
 varying vec2 uv;
+varying vec3 sceneVector;
+uniform bool toneSea;
 uniform float kind, clock, pixels, focusHeight, solarLight, terrainRemaining;
 uniform vec3 sun;
 varying vec3 ink;
@@ -68,6 +70,15 @@ void main() {
     ink=color; glyph=span; elapsed=radius; distanceFade=linePixel.z;
     return;
   }
+  if (kind == 16.) {
+    // The inverse camera basis gives the same horizon as the terrain pass.
+    vec2 q=position.xy/lens;
+    float ahead=cos(camera.y)+q.y*sin(camera.y);
+    sceneVector=vec3(q.x*cos(camera.x)-ahead*sin(camera.x),
+      q.x*sin(camera.x)+ahead*cos(camera.x),q.y*cos(camera.y)-sin(camera.y));
+    gl_Position=vec4(position.xy,0.,1.);
+    return;
+  }
   if (kind == 12. || kind == 13.) {
     uv=position.xy;
     gl_Position=vec4(position.xy,0.,1.);
@@ -108,9 +119,16 @@ void main() {
   if (kind == 9.) {
     gl_PointSize = pixels*(1.-${stationShrink.toFixed(2)}*smoothstep(${stationNear.toFixed(1)},${stationFar.toFixed(1)},gl_Position.w));
   }
-  if (kind == 5. && solarLight > .5) {
-    float daylight = smoothstep(-.12,.15,sun.z);
-    ink *= .46 + .36*daylight + .27*daylight*max(0.,dot(normalize(extra.xyz),sun));
+  if (kind == 5.) {
+    ink=vec3(1.);
+    if (toneSea) {
+      sceneVector=vec3((originDelta+p.xy*radiansPerKm)*${earthRadius.toFixed(7)},p.z*.001);
+      ink=vec3(extra.xy,color.r);
+      elapsed=color.g;
+    } else if (solarLight > .5) {
+      float daylight = smoothstep(-.12,.15,sun.z);
+      ink *= .46 + .36*daylight + .27*daylight*max(0.,dot(normalize(extra.xyz),sun));
+    }
   }
   if (kind == 7.) {
     float right = cos(camera.x)*sun.x + sin(camera.x)*sun.y;
@@ -147,12 +165,131 @@ vec4 field3(vec3 p) {
          impulse(i+b,v-b+1./3.)+impulse(i+1.,v-.5);
 }
 `;
+// Scenery is a lighting pass only. Distances used for haze, surface ripples
+// and cast shadows are geographic kilometres, not exaggerated screen units.
+const sceneryGLSL = `
+vec3 sunlightTint() {
+  return mix(vec3(1.,.53,.26),vec3(1.,.975,.93),smoothstep(.0,.46,sun.z));
+}
+vec3 horizonLight(float alignment) {
+  float day=smoothstep(-.13,.14,sun.z);
+  float dusk=smoothstep(-.16,.025,sun.z)*(1.-smoothstep(.025,.38,sun.z));
+  vec3 horizon=mix(vec3(.061,.106,.185),vec3(.787,.888,.954),day);
+  return mix(horizon,vec3(1.,.596,.338),dusk*(.26+.69*max(0.,alignment)));
+}
+vec3 skyColour(vec3 ray) {
+  float alignment=solarLight*dot(ray,sun);
+  float day=smoothstep(-.17,.18,sun.z);
+  float altitude=max(0.,focusHeight*.001);
+  float depression=min(.25,sqrt(.000314*altitude*camera.w));
+  float h=max(0.,ray.z+depression);
+  vec3 zenith=mix(vec3(.009,.024,.071),vec3(.079,.344,.692),day);
+  zenith*=1.-.46*smoothstep(3.,19.,altitude);
+  vec3 sky=mix(horizonLight(alignment),zenith,1.-exp(-3.85*h));
+  sky+=vec3(.008,.058,.109)*day*(1.-exp(-9.*h))*exp(-2.4*h);
+  float angle=max(0.,1.-alignment);
+  float halo=.16*exp(-6.*angle)+.31*exp(-71.*angle)+.46*exp(-850.*angle);
+  float disc=1.-smoothstep(.000009,.000032,angle);
+  return sky+sunlightTint()*(halo+disc)*smoothstep(-.08,.035,sun.z)*solarLight;
+}
+
+// During the terrain pass units 5 and 6 contain the four optical-depth
+// layers and the original cover grid. Project each layer towards the sun.
+float layerShade(vec2 coord,vec4 channel) {
+  vec2 p=coord*formUV.zw+formUV.xy;
+  vec2 nativeUV=coord*amountUV.zw+amountUV.xy;
+  if (any(lessThan(nativeUV,vec2(0.))) || any(greaterThan(nativeUV,vec2(1.)))) return 0.;
+  return dot(texture2D(overviewOptics,p),channel)*texture2D(cloudWeather,nativeUV).r;
+}
+float cloudShade(vec2 geo,float height) {
+  if (shadowAmount<=0.) return 0.;
+  vec2 toward=sun.xy/(max(.105,sun.z)*vec2(max(.1,landscape.z),1.)*${KM_LAT.toFixed(7)});
+  vec4 dz=vec4(1.25,3.8,7.1,11.6)-height;
+  vec4 mass=vec4(layerShade(geo+toward*dz.x,vec4(1.,0.,0.,0.)),
+                 layerShade(geo+toward*dz.y,vec4(0.,1.,0.,0.)),
+                 layerShade(geo+toward*dz.z,vec4(0.,0.,1.,0.)),
+                 layerShade(geo+toward*dz.w,vec4(0.,0.,0.,1.)));
+  return shadowAmount*(1.-exp(-1.45*dot(mass,smoothstep(vec4(-.4),vec4(.8),dz))));
+}
+
+// Small waves perturb only the reflected sky and sun. Their phase is fixed
+// to longitude and latitude, so crossing a map tile cannot move the sea.
+vec3 seaColour(vec2 km,vec3 ray,float range,float light) {
+  float t=landscape.w;
+  vec2 p=km+landscape.xy;
+  // One screen pixel spans a long stretch of water at grazing angles.
+  // Fade each frequency before it aliases, including on WebGL 1.
+  float footprint=pixelAngle*range/max(.035,abs(ray.z));
+  vec2 slope=vec2(0.);
+  if (footprint<.125) {
+    vec2 drift=sin(vec2(dot(p,vec2(3.2,-4.8)),dot(p,vec2(6.7,2.5)))+t*vec2(.33,-.41));
+    vec2 crossSea=sin(vec2(dot(p,vec2(-11.,12.)),dot(p,vec2(19.,5.)))+drift.yx*1.6+t*vec2(.82,.67));
+    vec2 swell=sin(vec2(dot(p,vec2(18.,-9.)),dot(p,vec2(6.,23.)))+drift*2.5+t*vec2(1.3,-1.1));
+    slope=(.023*swell+.017*crossSea)*(1.-smoothstep(.035,.125,footprint));
+    if (footprint<.022) {
+      vec2 chop=sin(vec2(dot(p,vec2(79.,88.)),dot(p,vec2(-51.,124.)))+swell*1.7+crossSea*2.3+t*vec2(-2.2,2.5));
+      slope+=.034*chop*(1.-smoothstep(.006,.022,footprint));
+      vec2 ripple=sin(vec2(dot(p,vec2(172.,-280.)),dot(p,vec2(75.,423.)))+chop*1.8+t*vec2(3.6,3.1));
+      slope+=.037*ripple*(1.-smoothstep(.0015,.008,footprint));
+    }
+  }
+  vec3 normal=normalize(vec3(slope,1.));
+  float grazing=1.-clamp(dot(-ray,normal),0.,1.);
+  float fresnel=.046+.84*pow(grazing,4.);
+  vec3 reflection=reflect(ray,normal);
+  float day=smoothstep(-.13,.18,sun.z);
+  vec3 water=mix(vec3(.012,.053,.099),vec3(.014,.218,.342),day);
+  float shine=max(0.,dot(reflection,sun))*solarLight;
+  float glint=.25*pow(shine,36.)+1.12*pow(shine,380.);
+  vec3 sky=mix(horizonLight(shine),vec3(.16,.43,.76)*day,clamp(2.3*reflection.z,0.,1.));
+  return mix(water*(.66+.34*light),sky,fresnel)+
+    sunlightTint()*glint*light*smoothstep(0.,.16,sun.z);
+}
+vec3 shadeScenery(vec3 photo) {
+  vec2 km=sceneVector.xy*vec2(landscape.z,1.);
+  float range=length(km);
+  float height=sceneVector.z;
+  float up=(height-focusHeight*.001)*camera.w-.00007848*range*range;
+  vec3 ray=normalize(vec3(km,up));
+  float day=smoothstep(-.14,.15,sun.z);
+  vec2 geo=vec2(135.,36.)+(sceneVector.xy+landscape.xy)/${KM_LAT.toFixed(7)};
+  float cloud=cloudShade(geo,height);
+  float ridge=solarLight>.5 ? ink.z : 1.;
+  float light=ridge*(1.-cloud);
+  // Keep the colour of the photograph under diffuse skylight even where
+  // the displayed relief has made a slope nearly vertical.
+  float gain=min(2.55,sqrt(camera.w));
+  vec3 normal=normalize(vec3(ink.xy*gain,1.));
+  float lambert=max(0.,dot(normal,sun));
+  vec3 ambient=mix(vec3(.32,.39,.52),vec3(.64,.73,.84),day);
+  vec3 direct=sunlightTint()*(.23+.54*lambert);
+  vec3 tint=solarLight>.5 ? ambient+direct*day*light : vec3(1.);
+  float luma=dot(photo,vec3(.2126,.7152,.0722));
+  vec3 surface=mix(vec3(luma),photo,1.06)*tint*(solarLight>.5 ? elapsed : 1.);
+  // Compress only the top of the range to retain snow detail.
+  vec3 excess=max(vec3(0.),surface-.82);
+  surface=surface-excess+excess/(1.+4.*excess);
+  if (glyph>.35) {
+    vec3 sea=seaColour(sceneVector.xy,ray,range,light);
+    surface=mix(surface,sea,smoothstep(.35,.95,glyph));
+  }
+  float column=exp(-.145*max(0.,height+focusHeight*.001));
+  float fog=1.-exp(-max(0.,range-1.)*(.007+.016*column));
+  float alignment=dot(ray,sun)*solarLight;
+  vec3 mist=horizonLight(alignment)*mix(vec3(.64,.79,.98),vec3(1.),fog);
+  return mix(surface,mist,min(.95,fog));
+}
+`;
 const fragment = `
 precision highp float;
 precision highp sampler2D;
 uniform sampler2D basemap, outerBasemap;
 uniform vec4 outerUV;
 uniform bool flightPhoto, detailedFlight, toneSea;
+uniform vec4 camera, landscape;
+uniform vec3 sun;
+uniform float focusHeight, shadowAmount, pixelAngle;
+varying vec3 sceneVector;
 uniform vec2 photoMix;
 uniform vec4 previousUV,previousOuterUV;
 varying vec2 uv;
@@ -168,6 +305,7 @@ uniform float solarLight, bakeHeight;
 uniform vec4 bakeBox;
 uniform vec3 sunWorld;
 vec3 incident;
+${sceneryGLSL}
 
 // All atlases share the same geographic grid and nonlinear height bins.
 vec2 sliceUV(vec2 uv,float bin) {
@@ -439,6 +577,10 @@ vec4 blendPhoto(vec4 current,sampler2D prior,vec2 coord,vec4 transform,float t) 
   return mix(current,texture2D(prior,old),valid*(1.-t));
 }
 void main() {
+  if (kind == 16.) {
+    gl_FragColor=vec4(skyColour(normalize(sceneVector)),1.);
+    return;
+  }
   if (kind == 12.) {
     if (bakeHeight< -1.) {
       // Wrap only the fine gradient kernel, in simplex lattice coordinates.
@@ -559,8 +701,10 @@ void main() {
       // Mipmaps average the RGB with transparent black along tile edges.
       float weight=detailedFlight ? smoothstep(0.,.98,coverage) : smoothstep(.01,.1,coverage);
       base=mix(simple,min(base/max(coverage,.01),vec3(1.)),weight);
-      // Reduce differences in offshore exposure between adjacent surveys.
-      if (toneSea) base=mix(base,vec3(.105,.246,.344),.88*smoothstep(.58,.99,glyph));
+      if (toneSea) {
+        gl_FragColor=vec4(shadeScenery(base),1.);
+        return;
+      }
     }
     pigment*=base;
   }
@@ -616,6 +760,30 @@ export function volumeGraphics(input,notify,onLost,onFailure) {
   }
   onFailure(initialized ? 'shader' : disabled ? 'disabled' : 'context');
   return null;
+}
+
+// Integrate the same 64 nonlinear height bins used by the cloud volume.
+// Four height ranges let a high deck cast a longer shadow than low stratus.
+// This compact texture is built once per forecast, never per camera frame.
+function opticalLayers({volume,styleGrid}) {
+  const width=styleGrid[4],height=styleGrid[5];
+  const depth=new Float32Array(width*height*4);
+  const level=t=>-.5+24.5*(.28*t+.72*t*t);
+  for (let k=0;k<64;k++) {
+    const h=level((k+.5)/64);
+    const channel=h<2.5 ? 0 : h<5.3 ? 1 : h<9 ? 2 : 3;
+    const dz=level((k+1)/64)-level(k/64);
+    const scale=3*dz/(255*255);
+    for (let y=0;y<height;y++) {
+      let src=4*((y+(k>>3)*height)*8+(k%8))*width;
+      let dst=4*y*width+channel;
+      for (let x=0;x<width;x++,src+=4,dst+=4) {
+        const value=volume[src];
+        depth[dst]+=scale*value*value;
+      }
+    }
+  }
+  return Uint8Array.from(depth,tau=>Math.round(255*(1-Math.exp(-.72*tau))));
 }
 
 function createRenderer(gl,notify) {
@@ -740,7 +908,7 @@ function createRenderer(gl,notify) {
       gl.disableVertexAttribArray(index);
     }
   }
-  const uniforms = Object.fromEntries(['terrainRemaining','detailedFlight','toneSea','photoMix','previousUV','previousOuterUV',
+  const uniforms = Object.fromEntries(['landscape','shadowAmount','pixelAngle','terrainRemaining','detailedFlight','toneSea','photoMix','previousUV','previousOuterUV',
     'camera','originDelta','radiansPerKm','meridian','innerCenter','innerExtent','clip','lens','kind','clock','tipColors','pixels','alpha','extent','basemap','outerBasemap','outerUV','flightPhoto','sun','solarLight','focusHeight','worldUV','bakeBox','bakeHeight','sunWorld','gradients','cloudAmount','overviewForm','overviewOptics','cloudWeather','overviewMotifs','layerUV','amountUV','formUV','profileSize','cloudPixel']
     .map(k => [k,gl.getUniformLocation(program,k)]));
   let directionsTexture,previousTips;
@@ -757,7 +925,7 @@ function createRenderer(gl,notify) {
     gl.uniform1i(uniforms.gradients,2);
     gl.activeTexture(gl.TEXTURE0);
   }
-  let currentOverview,profileTexture;
+  let currentOverview,profileTexture,shadowTexture;
   const atmosphereTextures=[];
   let uploading=false;
   function bindOverview(overview,flight=false) {
@@ -766,6 +934,7 @@ function createRenderer(gl,notify) {
       cloudKey=null;
       notify('');
       currentOverview=overview;
+      if (shadowTexture) { gl.deleteTexture(shadowTexture); shadowTexture=null; }
       while (atmosphereTextures.length) gl.deleteTexture(atmosphereTextures.pop());
       profileTexture=null;
       uploading=!!overview;
@@ -812,6 +981,27 @@ function createRenderer(gl,notify) {
   }
   function geographicUV(uniform,[west,south,dx,dy,nx,ny]) {
     gl.uniform4f(uniform,(.5-west/dx)/nx,(.5-south/dy)/ny,1/(nx*dx),1/(ny*dy));
+  }
+  function bindCloudShadow(overview,style,sun) {
+    const {styleGrid,grid}=overview;
+    gl.activeTexture(gl.TEXTURE5);
+    if (!shadowTexture) {
+      shadowTexture=gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D,shadowTexture);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,styleGrid[4],styleGrid[5],0,gl.RGBA,gl.UNSIGNED_BYTE,opticalLayers(overview));
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    } else gl.bindTexture(gl.TEXTURE_2D,shadowTexture);
+    gl.activeTexture(gl.TEXTURE6);
+    gl.bindTexture(gl.TEXTURE_2D,atmosphereTextures[1]);
+    gl.uniform1i(uniforms.overviewOptics,5);
+    gl.uniform1i(uniforms.cloudWeather,6);
+    geographicUV(uniforms.formUV,styleGrid);
+    geographicUV(uniforms.amountUV,grid);
+    gl.uniform1f(uniforms.shadowAmount,clamp(sun[2]*7,0,1)*clamp(style.opacity*style.density,0,1));
+    gl.activeTexture(gl.TEXTURE0);
   }
   // Only current entries can be drawn. After a recenter, reclaim storage by
   // band and layer, never pixels or geometry from the previous location.
@@ -1112,6 +1302,7 @@ function createRenderer(gl,notify) {
       gl.uniform2f(uniforms.clip,v.distance,v.near);
     }
     projection(view);
+    gl.uniform1f(uniforms.shadowAmount,0);
     gl.uniform1i(uniforms.flightPhoto,flightPhoto ? 1 : 0);
     gl.uniform1i(uniforms.detailedFlight,detailed ? 1 : 0);
     gl.uniform1i(uniforms.toneSea,fade ? 1 : 0);
@@ -1119,6 +1310,10 @@ function createRenderer(gl,notify) {
     if (fade) {
       gl.uniform1i(uniforms.cloudAmount,3);
       gl.uniform1i(uniforms.overviewForm,4);
+      gl.uniform1f(uniforms.pixelAngle,2/(height*view.lens));
+      gl.uniform4f(uniforms.landscape,(view.lon-135)*KM_LAT,(view.lat-36)*KM_LAT,Math.cos(view.lat*rad),view.waterTime || 0);
+      if (layers.clouds.on && layers.clouds.opacity>0 && layers.clouds.density>0 &&
+          !pendingClouds && overview?.volumeTop>0 && view.sun?.[2]>0) bindCloudShadow(overview,layers.clouds,view.sun);
     }
     let activeBand=0;
     function selectBand(band, terrain = false, g=band.grid) {
@@ -1158,7 +1353,13 @@ function createRenderer(gl,notify) {
       } else gl.drawArrays(batch.mode,0,batch.count);
     };
     selectBand(bands[0]);
-    if (view.sun?.[2]>0) {
+    if (detailed) {
+      gl.disable(gl.DEPTH_TEST);
+      gl.depthMask(false);
+      drawScreen(16);
+      gl.depthMask(true);
+      gl.enable(gl.DEPTH_TEST);
+    } else if (view.sun?.[2]>0) {
       gl.depthMask(false);
       draw('sun',7,1,Math.max(3,canvas.clientHeight*.0125));
       gl.depthMask(true);
@@ -1272,7 +1473,7 @@ function createRenderer(gl,notify) {
         gl.depthMask(false);
         for (const attr of attrs) gl.disableVertexAttribArray(attr);
         if (!refiningClouds) scheduler.begin(null,image.width*image.height);
-        field.draw(view,image,style,top,light,program,atmosphereTextures[1],atmosphereTextures[2],atmosphereTextures[5]);
+        field.draw(view,image,style,top,light,program,atmosphereTextures[1],atmosphereTextures[2],atmosphereTextures[5],detailed);
         if (!refiningClouds) scheduler.end();
         gl.bindFramebuffer(gl.FRAMEBUFFER,null);
         gl.viewport(0,0,width,height);
@@ -1319,7 +1520,8 @@ function createRenderer(gl,notify) {
     groundReady=true;
     return refiningClouds || blending || pendingMaps.size>0;
   }
-  return { clear, upload, render, setBasemap, drawGroundLines, busy:scheduler.busy };
+  return { clear, upload, render, setBasemap, drawGroundLines, busy:scheduler.busy,
+    maxTextureSize:gl.getParameter(gl.MAX_TEXTURE_SIZE) };
 }
 
 export function baseImage(grid,geometry,size,originalSize=size) {
@@ -1356,6 +1558,39 @@ export function amedasGeometry(grid,heightAt,stations) {
   return vertices;
 }
 
+// Sweep the horizon from the sunward edge. The preceding row stores the
+// highest upstream ridge projected onto that row, in metres MSL. A fractional
+// step across it follows the actual azimuth rather than snapping to an axis.
+function ridgeLighting(points,n,dx,dy,sun) {
+  const east=sun[0]/dx,north=sun[1]/dy;
+  const alongX=Math.abs(east)>Math.abs(north);
+  const major=alongX ? east : north,minor=alongX ? north : east;
+  const magnitude=Math.abs(major);
+  if (sun[2]<=0 || magnitude<1e-7) return;
+  const drop=sun[2]/magnitude;
+  const f=Math.abs(minor)/magnitude,side=Math.sign(minor);
+  const soft=Math.max(3,.23/magnitude);
+  let last=new Float32Array(n),row=new Float32Array(n);
+  const stride=alongX ? n : 1;
+  for (let line=0;line<n;line++) {
+    const at=major>0 ? n-1-line : line;
+    const first=alongX ? at : at*n;
+    for (let i=0;i<n;i++) {
+      const k=(first+i*stride)*11;
+      const z=points[k+2];
+      if (!Number.isFinite(z)) { row[i]=-1e6; continue; }
+      const edge=Math.min(i,n-1-i,line);
+      const horizon=edge ? last[i]+(last[i+side]-last[i])*f-drop : z;
+      row[i]=Math.max(z,horizon);
+      if (horizon>z) {
+        const q=Math.min(1,(horizon-z)/soft);
+        points[k+3]=1-q*q*(3-2*q)*Math.min(1,edge/6);
+      }
+    }
+    const swap=row; row=last; last=swap;
+  }
+}
+
 export function terrainMesh(grid,elevation,subdivisions,indexed=false,detail) {
   const width=(grid.nx-1)*grid.step, height=(grid.ny-1)*grid.step;
   const n=subdivisions+1, count=n*n;
@@ -1367,10 +1602,11 @@ export function terrainMesh(grid,elevation,subdivisions,indexed=false,detail) {
     const lat=grid.lat+y/KM_LAT;
     const point=[grid.lon+x/grid.kx,lat];
     const sea=detail?.sea?.(point);
-    const z=Math.abs(lat)<=90.00001 && Math.abs(x/grid.kx)<=180.00001
+    const sample=Math.abs(lat)<=90.00001 && Math.abs(x/grid.kx)<=180.00001
       ? elevation(point,sea) : NaN;
+    const z=sample ?? 0;
     points[k+2]=z;
-    if (sea && z===0) points[k+10]=1;
+    if (sample===null || (sea && z===0)) points[k+10]=1;
     else if (detail?.previous && Number.isFinite(z)) {
       const old=detail.previous(point);
       if (Number.isFinite(old)) {
@@ -1390,7 +1626,14 @@ export function terrainMesh(grid,elevation,subdivisions,indexed=false,detail) {
     points[k+6]=slope(j*n+left,j*n+right,(right-left)*width/subdivisions*1000);
     points[k+7]=slope(south*n+i,north*n+i,(north-south)*height/subdivisions*1000);
     points[k+8]=1;
+    if (detail?.sun && i>=3 && i<n-3 && j>=3 && j<n-3) {
+      // A small loss of diffuse skylight in hollows softens the contrast
+      // between crests and valleys. Never displace the underlying DEM.
+      const mean=(points[k-33+2]+points[k+33+2]+points[k-33*n+2]+points[k+33*n+2])*.25;
+      if (Number.isFinite(mean)) points[k+4]=1-clamp((mean-points[k+2])*subdivisions/(height*3000),0,.19);
+    }
   }
+  if (detail?.sun) ridgeLighting(points,n,width*1000/subdivisions,height*1000/subdivisions,detail.sun);
   // The two triangles in neighbouring cells share positions, UVs and normals.
   // Keep the expanded triangle list for the software renderer.
   const indices=indexed && count<=65535 ? new Uint16Array(subdivisions*subdivisions*6) : null;
