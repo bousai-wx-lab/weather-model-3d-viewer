@@ -4,7 +4,7 @@ import { cloudScheduler } from './volume-gpu.js?v=flight-smooth-1';
 import { gradientDirections } from './volume-clouds.js?v=flight-smooth-1';
 import { camera } from './volume-ground-cpu.js?v=cloud-steady-v15';
 import { horizontalThreshold, windStride } from './volume-wind-colors.js?v=wind-vertical-v29';
-import { atHeight, clamp, earthRadius, freezingPolygon, KM_LAT, kmLongitude, rainSource, windNode, windStep } from './volume-data.js?v=flight-quality-1';
+import { atHeight, cameraPosition, clamp, earthRadius, freezingPolygon, KM_LAT, kmLongitude, rainSource, windNode, windStep } from './volume-data.js?v=flight-quality-1';
 
 const stationNear=120, stationFar=1400, stationShrink=.40;
 
@@ -21,7 +21,7 @@ uniform vec4 camera; // yaw, pitch, view radius in km, vertical exaggeration
 uniform vec2 originDelta, radiansPerKm, meridian, lens, clip, extent;
 varying vec2 localPoint;
 varying vec2 uv;
-varying vec3 sceneVector;
+varying vec3 sceneVector, eyeRay;
 uniform bool toneSea;
 uniform float kind, clock, pixels, focusHeight, solarLight, terrainRemaining;
 uniform vec3 sun;
@@ -46,6 +46,12 @@ vec4 project(vec3 p) {
   float north = radius*(sinDelta.y + meridian.x*cosLat*longitudeDrop);
   float drop = 2.*halfSin.y*halfSin.y + meridian.y*cosLat*longitudeDrop;
   float height = (p.z-focusHeight)*camera.w/1000. - radius*drop;
+  // The overview eye is pulled back from the map centre. Reflect the sky
+  // along the actual sightline, keeping the wave phase fixed to the map.
+  if (kind==5. && toneSea) {
+    vec3 forward=vec3(-sin(camera.x)*cos(camera.y),cos(camera.x)*cos(camera.y),-sin(camera.y));
+    eyeRay=vec3(east,north,height)+clip.x*forward;
+  }
   float right = cos(camera.x)*east + sin(camera.x)*north;
   float ahead = -sin(camera.x)*east + cos(camera.x)*north;
   float up = ahead*sin(camera.y) + height*cos(camera.y);
@@ -165,8 +171,7 @@ vec4 field3(vec3 p) {
          impulse(i+b,v-b+1./3.)+impulse(i+1.,v-.5);
 }
 `;
-// Scenery is a lighting pass only. Distances used for haze, surface ripples
-// and cast shadows are geographic kilometres, not exaggerated screen units.
+// Wave phase and projected cloud shadows use geographic kilometres.
 const sceneryGLSL = `
 vec3 sunlightTint() {
   return mix(vec3(1.,.53,.26),vec3(1.,.975,.93),smoothstep(.0,.46,sun.z));
@@ -180,7 +185,7 @@ vec3 horizonLight(float alignment) {
 vec3 skyColour(vec3 ray) {
   float alignment=solarLight*dot(ray,sun);
   float day=smoothstep(-.17,.18,sun.z);
-  float altitude=max(0.,focusHeight*.001);
+  float altitude=max(0.,eyeHeightKm);
   float depression=min(.25,sqrt(.000314*altitude*camera.w));
   float h=max(0.,ray.z+depression);
   vec3 zenith=mix(vec3(.009,.024,.071),vec3(.079,.344,.692),day);
@@ -246,11 +251,7 @@ vec3 seaColour(vec2 km,vec3 ray,float range,float light) {
     sunlightTint()*glint*light*smoothstep(0.,.16,sun.z);
 }
 vec3 shadeScenery(vec3 photo) {
-  vec2 km=sceneVector.xy*vec2(landscape.z,1.);
-  float range=length(km);
   float height=sceneVector.z;
-  float up=(height-focusHeight*.001)*camera.w-.00007848*range*range;
-  vec3 ray=normalize(vec3(km,up));
   float day=smoothstep(-.14,.15,sun.z);
   vec2 geo=vec2(135.,36.)+(sceneVector.xy+landscape.xy)/${KM_LAT.toFixed(7)};
   float cloud=cloudShade(geo,height);
@@ -270,14 +271,11 @@ vec3 shadeScenery(vec3 photo) {
   vec3 excess=max(vec3(0.),surface-.82);
   surface=surface-excess+excess/(1.+4.*excess);
   if (glyph>.35) {
-    vec3 sea=seaColour(sceneVector.xy,ray,range,light);
+    float range=max(.00001,length(eyeRay));
+    vec3 sea=seaColour(sceneVector.xy,eyeRay/range,range,light);
     surface=mix(surface,sea,smoothstep(.35,.95,glyph));
   }
-  float column=exp(-.145*max(0.,height+focusHeight*.001));
-  float fog=1.-exp(-max(0.,range-1.)*(.007+.016*column));
-  float alignment=dot(ray,sun)*solarLight;
-  vec3 mist=horizonLight(alignment)*mix(vec3(.64,.79,.98),vec3(1.),fog);
-  return mix(surface,mist,min(.95,fog));
+  return surface;
 }
 `;
 const fragment = `
@@ -288,8 +286,8 @@ uniform vec4 outerUV;
 uniform bool flightPhoto, detailedFlight, toneSea;
 uniform vec4 camera, landscape;
 uniform vec3 sun;
-uniform float focusHeight, shadowAmount, pixelAngle;
-varying vec3 sceneVector;
+uniform float eyeHeightKm, shadowAmount, pixelAngle;
+varying vec3 sceneVector, eyeRay;
 uniform vec2 photoMix;
 uniform vec4 previousUV,previousOuterUV;
 varying vec2 uv;
@@ -908,7 +906,7 @@ function createRenderer(gl,notify) {
       gl.disableVertexAttribArray(index);
     }
   }
-  const uniforms = Object.fromEntries(['landscape','shadowAmount','pixelAngle','terrainRemaining','detailedFlight','toneSea','photoMix','previousUV','previousOuterUV',
+  const uniforms = Object.fromEntries(['landscape','shadowAmount','pixelAngle','eyeHeightKm','terrainRemaining','detailedFlight','toneSea','photoMix','previousUV','previousOuterUV',
     'camera','originDelta','radiansPerKm','meridian','innerCenter','innerExtent','clip','lens','kind','clock','tipColors','pixels','alpha','extent','basemap','outerBasemap','outerUV','flightPhoto','sun','solarLight','focusHeight','worldUV','bakeBox','bakeHeight','sunWorld','gradients','cloudAmount','overviewForm','overviewOptics','cloudWeather','overviewMotifs','layerUV','amountUV','formUV','profileSize','cloudPixel']
     .map(k => [k,gl.getUniformLocation(program,k)]));
   let directionsTexture,previousTips;
@@ -1354,6 +1352,8 @@ function createRenderer(gl,notify) {
     };
     selectBand(bands[0]);
     if (detailed) {
+      const eyeHeight=view.distance ? cameraPosition(view).altitude : view.focusHeight;
+      gl.uniform1f(uniforms.eyeHeightKm,eyeHeight*.001);
       gl.disable(gl.DEPTH_TEST);
       gl.depthMask(false);
       drawScreen(16);

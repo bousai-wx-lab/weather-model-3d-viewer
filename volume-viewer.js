@@ -3,14 +3,14 @@ import { drawSkyHero } from './volume-sky-hero.js?v=flight-4';
 import { drawBird } from './volume-bird.js?v=stable-eagle-1';
 import { oceanGrid } from './volume-cloud-patterns.js?v=cloud-profiles-v22';
 import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=flight-smooth-1';
-import { canvasGraphics } from './volume-canvas.js?v=flight-scenery-1';
+import { canvasGraphics } from './volume-canvas.js?v=shared-quality-1';
 import { createPlaceLabels } from './volume-labels.js?v=flight-scenery-1';
 import { groundLineOpacity,createGroundLineOverlay,createGroundImagery,groundMap,loadElevation,pressureOverlay,createSeaMask } from './volume-ground.js?v=flight-scenery-1';
 import { camera } from './volume-ground-cpu.js?v=cloud-steady-v15';
 import { createVolumeCoast } from './volume-coast.js?v=3d-japan-coast';
 import { elementScale, gridSample } from './layers.js?v=gsm-native-times';
 import { atHeight, cameraPosition, clamp, columnAt, groundIntersection, earthRadius, KM_LAT, kmLongitude, sunDirection, volumeGrid } from './volume-data.js?v=flight-quality-1';
-import { amedasGeometry, baseImage, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=flight-scenery-1';
+import { amedasGeometry, baseImage, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=shared-quality-1';
 import { createWindColors, horizontalThreshold, tipDefaults, windStride } from './volume-wind-colors.js?v=wind-vertical-v29';
 
 const phases = elementScale('precipitation_phase');
@@ -65,10 +65,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (!qualityModes.includes(value)) return;
     quality=value;
     try { window.localStorage.setItem(qualityKey,quality); } catch { /* Keep the choice for this page. */ }
-    if (bird) applyFlightQuality();
+    applyQuality();
   };
   function lightFlight() { return !!bird && quality==='light'; }
-  function detailedFlight() { return !!bird && quality==='ultra'; }
+  function highResolution() { return quality==='ultra'; }
   let lastReadout=0;
   const borders=createGroundLineOverlay(canvas,renderedHeight);
   const coastline=createGroundLineOverlay(canvas,renderedHeight);
@@ -412,6 +412,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   }
   function isAnimated() {
     return !reduceMotion.matches && (layers.rain.on ||
+      (!bird && scene?.detailed && !graphics.software && scene.mapStyle==='aerial' && !get('pressure').checked) ||
       (layers.wind.on && layers.wind.lineSpeed > 0 && layers.wind.scope.length > 0));
   }
   function animate(now) {
@@ -439,6 +440,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       const weatherFrame=scene?.windPending!=='wind' && (!flyingPhone || now-last>=1000/30-.5);
       const delta=movingWeather && last && weatherFrame ? (now-last)/1000 : 0;
       elapsed+=delta;
+      if (!bird && scene?.detailed && delta) view.waterTime=(view.waterTime || 0)+Math.min(delta,.12);
       // Don't teleport tracers after a long frame or an inactive tab.
       const step=Math.min(delta,.08)*layers.wind.lineSpeed;
       if (scene?.windPending==='wind') {
@@ -872,7 +874,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   function refocusTerrain() {
     // A change of DEM or mesh should not move the aircraft vertically.
     // Preserve the flight altitude, subject to the new ground clearance.
-    if ((bird?.state==='flying' || (scene?.detailed && bird?.state!=='landed')) && Number.isFinite(view.focusHeight)) {
+    if (bird && (bird.state==='flying' || (scene?.detailed && bird.state!=='landed')) && Number.isFinite(view.focusHeight)) {
       const ground=surfaceHeight([view.lon,view.lat]) || 0;
       setEyeHeight(Math.max(2,view.focusHeight-ground));
     }
@@ -1048,15 +1050,15 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   }
   function nearSize() {
     // A single 4096² RGBA surface is 64 MiB before GPU copies. Reserve it
-    // for a large flight display with room for the previous photograph.
-    if (detailedFlight() && !graphics.software && get('map').value==='aerial' &&
+    // for a large display with room for the previous photograph.
+    if (highResolution() && !graphics.software && get('map').value==='aerial' &&
         !phone.matches && graphics.maxTextureSize>=4096 && (navigator.deviceMemory ?? 8)>=8 &&
         canvas.clientWidth*Math.min(devicePixelRatio || 1,2)>=1600) return 4096;
-    return !graphics.software && !lightFlight() && (detailedFlight() || canvas.clientWidth*(devicePixelRatio||1)>700) ? 2048 : 1024;
+    return !graphics.software && !lightFlight() && (highResolution() || canvas.clientWidth*(devicePixelRatio||1)>700) ? 2048 : 1024;
   }
-  function applyFlightQuality() {
+  function applyQuality() {
     if (!scene) return;
-    if (scene.detailed!==detailedFlight()) {
+    if (scene.detailed!==highResolution()) {
       rebuild(); showStyle();
       return;
     }
@@ -1086,7 +1088,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     // Reuse the last measured terrain at the same location while new DEM
     // tiles arrive. Only one previous sampler per band is retained.
     const previousDem=scene?.bands.map(band=>band.dem ?? band.previousDem) ?? [];
-    const detailed=detailedFlight();
+    const detailed=highResolution();
     const previousHeight=detailed && oldSurface();
     const sea=detailed ? scene?.sea ?? createSeaMask(context.geometry.coast) : null;
     const elevations=detailed ? scene?.elevations ?? new Map() : null;
@@ -1148,7 +1150,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   }
   function detailRadius() {
     // At cruise speed, keep a few seconds of ground in the detailed grid.
-    const travel=detailedFlight() ? bird.speed*2.2 : bird?.state==='flying' ? bird.speed*2.8 : 0;
+    const travel=bird && highResolution() ? bird.speed*2.2 : bird?.state==='flying' ? bird.speed*2.8 : 0;
     return Math.max(view.radius*1.42,travel);
   }
   function needsRecenter(drift,scaleChange) {
@@ -1685,7 +1687,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     }
     if (!closing) {
       cameraChanged();
-      applyFlightQuality();
+      applyQuality();
     }
   }
   birdButton.onclick=()=>toggleBird(!bird);
@@ -2373,8 +2375,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (e.shiftKey) {
       grab=null;
       useCameraPosition();
-      // A leftward Shift-drag increases the compass bearing (clockwise).
-      view.yaw+=dx*.007; view.pitch+=dy*.006;
+      // Left increases compass bearing clockwise. Up increases depression.
+      view.yaw+=dx*.007; view.pitch-=dy*.006;
     } else {
       if (grab?.id!==e.pointerId) grab=startGrab(e.pointerId,...prev);
       if (!grab.point || !dragGround(x,y,dx,dy)) {

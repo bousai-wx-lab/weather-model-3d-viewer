@@ -11,7 +11,7 @@
   <link rel="icon" href="bousai-wx-lab-icon.png" type="image/png">
   <meta name="referrer" content="no-referrer">
   <link rel="canonical" href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/">
-  <script type="module" src="forecast-3d.js?v=flight-scenery-1"></script>
+  <script type="module" src="forecast-3d.js?v=shared-quality-1"></script>
   <script type="module" src="analytics-consent.js?v=2"></script>
 </head>
 <body>
@@ -129,7 +129,7 @@
           <small>旋回と上下の数値は、舵を切れる上限です。</small>
         </div>
         <div class="flight-quality" id="volume-quality" role="radiogroup" aria-labelledby="volume-quality-label">
-          <span id="volume-quality-label">飛行画質</span>
+          <span id="volume-quality-label">画質</span>
           <label><input type="radio" name="flight-quality" value="light">軽量</label>
           <label><input type="radio" name="flight-quality" value="normal">通常</label>
           <label><input type="radio" name="flight-quality" value="ultra">高解像度</label>
@@ -242,7 +242,7 @@
           <p>反応速度は「遅め」「標準」「速め」から選べます。「遅め」では昇降や旋回がゆっくり始まります。「左右の旋回」は1秒間に向きを変える角度の上限、「上下の角度」は画面の水平線を基準に昇降するときの角度の上限です。高さの倍率や速度によっては上限に届かないこともあります。4項目とも初めは「標準」で、変更はこのブラウザーに保存されます。</p>
           <p class="flight-pad-help">スマホ・タブレットでは操縦パッドを使えます。上で上昇、下で下降、左右で旋回します。中央から離すほど大きく舵を切れます。指を離すとそのときの方角と角度で直進し、中央の「水平」をタップすると水平飛行に戻ります。</p>
           <p class="flight-pad-help">地図の左下に飛行状態が出ます。一時停止中は地図をタップすると再開します。予報範囲の端で止まったら、内側へ旋回してください。<span class="flight-phone-help">「表示設定」を開いたときは「操縦に戻る」で再開します。</span></p>
-          <p>飛行画質の「高解像度」では、対応するPCで近くの航空写真を最大4,096ピクセル四方で描きます。山や雲の影は地形と予報からの概算です。海面の波や光は見た目の演出です。写真や標高の読み込みには通信量とメモリを多く使います。動きが重いときは「通常」か「軽量」を選んでください。</p>
+          <p>「高解像度」は通常の地図と飛行モードの両方に適用されます。対応するPCでは近くの航空写真を最大4,096ピクセル四方で描きます。山や雲の影は地形と予報からの概算です。海面の波や光は見た目の演出です。写真や標高の読み込みには通信量とメモリを多く使います。動きが重いときは「通常」を選んでください。飛行中は「軽量」でさらに負荷を抑えられます。</p>
           <p>操縦設定でEscを押すと飛行を再開します。飛行中は「飛行を終了」かEscで通常の地図操作に戻ります。</p>
           <p>飛行アイコンの動きは演出です。羽先の揺れには飛行位置のMSMの水平風を使い、モデルの地上10 mより低い場所では10 mの風を使います。高さは視点の位置です。</p>
           <p>「全域」でモデル全体を真上から見渡せます。「北↑」で北を上にし、「初期視点」で最初の位置に戻ります。</p>
