@@ -16,7 +16,7 @@ const fingers=[[46,-23],[52,-23],[59,-22],[65,-20],[72,-17],
 const brown=0x513527;
 
 export function drawBird(mesh,{phase,wingPhase=phase,bank,turn,grounded,lift,shadow,gust=0,
-  approach=0,landing=-1,launch=-1,flightAngle=0,pitchLag=0}){
+  approach=0,landing=-1,launch=-1,flightAngle=0,pitchLag=0,diveBlend}){
   const landingNow=landing>=0, takingOff=launch>=0;
   const fold=takingOff?1-ease(.035,.43,launch):landingNow?ease(.31,.95,landing):grounded;
   const brake=landingNow?1-ease(.065,.6,landing):approach;
@@ -29,7 +29,8 @@ export function drawBird(mesh,{phase,wingPhase=phase,bank,turn,grounded,lift,sha
   const dive=Math.max(0,-flightAngle)*air, rise=Math.max(0,flightAngle)*air;
   const stoop=ease(.04,1.25,dive);
   const roll=bank*air;
-  const pitch=.625+.61*rise-1.21*dive+.34*pitchLag*air;
+  const diving=diveBlend??ease(0,.12,-sin(flightAngle)/sin(1.26));
+  const pitch=.625+.61*rise-.69*dive+(.34*pitchLag-.62*diving)*air;
   // The model straightens over its feet as the wings flare. The head pivots
   // back toward the horizon rather than looking at the sky while perching.
   const stand=.81*g+.43*brake*(1-g)-.195*crouch+.09*push;
@@ -274,8 +275,9 @@ export function drawBird(mesh,{phase,wingPhase=phase,bank,turn,grounded,lift,sha
   // Compression moves the hip, leaving the tips of the talons planted.
   const floor=44;
   const anchor=planted*(floor+zoom*(footHeight-1.39));
-  const quarter=.32*(1-ease(0,.55,abs(pitch)))*(1-abs(turn));
-  return {roll,yaw:turn*.4*air+quarter*air+1.16*g+.65*brake*(1-g),
+  // Only turn the bird to its resting profile once it is on the ground.
+  const perch=takingOff?1-ease(.015,.30,launch):g;
+  return {roll,yaw:turn*.45*air+1.16*perch,
     pitch:mix(pitch,.115,Math.max(g,brake)),zoom,centerX:100,centerY:75+anchor,
     shadowY:75+floor+9*(1-planted),shadowWidth:zoom*(19+24*moving)};
 }

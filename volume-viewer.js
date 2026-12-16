@@ -1,7 +1,7 @@
 import { flightRenderer } from './volume-flight-render.js?v=flight-solid-1';
-import { drawAirplane } from './volume-airplane.js?v=flight-solid-1';
-import { drawSkyHero } from './volume-sky-hero.js?v=flight-solid-1';
-import { drawBird } from './volume-bird.js?v=flight-solid-1';
+import { drawAirplane } from './volume-airplane.js?v=flight-course-2';
+import { drawSkyHero } from './volume-sky-hero.js?v=flight-course-2';
+import { drawBird } from './volume-bird.js?v=flight-course-2';
 import { oceanGrid } from './volume-cloud-patterns.js?v=cloud-profiles-v22';
 import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=flight-smooth-1';
 import { canvasGraphics } from './volume-canvas.js?v=horizon-center-1';
@@ -1677,7 +1677,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       view.pitch=.17;
       setEyeHeight(clamp(eyeHeight(),12,high));
       bird={phase:0,effort:0,turn:0,bank:0,climb:0,x:0,y:0,fold:0,boost:0,gust:0,wind:0,sampleIn:0,speed:0,
-        rise:0,heldSlope:null,flightAngle:0,pitchLag:0,flare:0,
+        rise:0,heldSlope:null,flightAngle:0,pitchLag:0,diveBlend:0,flare:0,
         approach:0,landing:-1,launch:-1,launchGuard:0,queued:false,
         touch:matchMedia('(pointer: coarse)').matches};
       birdState('ready');
@@ -2008,6 +2008,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const lag=.2*Math.tanh((grade-seen)*1.8);
     bird.flightAngle+=clamp((target-bird.flightAngle)*(1-Math.exp(-dt*6.8)),-1.94*dt,1.94*dt);
     bird.pitchLag+=(lag-bird.pitchLag)*(1-Math.exp(-dt*4));
+    // A fast change in grade can cross the whole rear view in one frame.
+    // Ease all three models from the overhead chase view to the underside.
+    const dive=ease(0,.12,-Math.sin(bird.flightAngle)/Math.sin(1.26));
+    bird.diveBlend+=clamp(dive-bird.diveBlend,-4.2*dt,4.2*dt);
   }
   function climbOnTakeoff(dt) {
     const climb=bird.launchClimb;
@@ -2031,7 +2035,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     bird.launchGuard=performance.now()+400;
     bird.landing=-1;
     bird.touchdown=null;
-    bird.flightAngle=bird.pitchLag=bird.flare=0;
+    bird.flightAngle=bird.pitchLag=bird.diveBlend=bird.flare=0;
     bird.launch=0;
     bird.synchronizeWings=true;
     bird.speed=0;
@@ -2272,9 +2276,15 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const lift=bird.boost ? 1 : glide+(1-glide)*bird.effort;
     const flare=landed ? 0 : bird.flare;
     const flyingPose=1-flare;
+    // Keep the eased roll within the current turn. The animation may soften
+    // the bank but must never lean into the previous turn after a reversal.
+    // This is the same signed turn driving view.yaw in flyStep, including
+    // steering response during reversals and the last fraction of a lock-on.
+    const turn=bird.turn;
+    const bank=.74*turn+.3*clamp(bird.bank/1.04,Math.min(0,turn),Math.max(0,turn));
     bird.model=avatar.value;
-    bird.pose={phase,wingPhase:phase+(bird.beatOffset||0),bank:bird.bank*flyingPose,turn:bird.turn*flyingPose,climb:bird.climb*flyingPose,
-      flightAngle:bird.flightAngle,pitchLag:bird.pitchLag,
+    bird.pose={phase,wingPhase:phase+(bird.beatOffset||0),bank:bank*flyingPose,turn:turn*flyingPose,climb:bird.climb*flyingPose,
+      flightAngle:bird.flightAngle,pitchLag:bird.pitchLag,diveBlend:bird.diveBlend,
       approach:flare,landing:bird.landing,launch:bird.launch,
       grounded:bird.fold,shadow:clamp((12-eyeHeight())/10,0,1),lift,gust:bird.gust};
     if (landed && bird.touchdown) {

@@ -35,8 +35,8 @@ function station(rows,t) {
 }
 
 export function drawAirplane(mesh, {
-  phase, bank, grounded, shadow, turn, gust = 0, approach = 0,
-  landing = -1, launch = -1, flightAngle = 0, pitchLag = 0
+  phase, bank, grounded, shadow, turn, approach = 0,
+  landing = -1, launch = -1, flightAngle = 0, pitchLag = 0, diveBlend
 }) {
   const g = grounded, arriving = landing >= 0, departing = launch >= 0;
   const flare = arriving ? 1-ease(.04,.37,landing) : ease(.06,1,approach);
@@ -50,16 +50,15 @@ export function drawAirplane(mesh, {
   const compression = 2.65*impact + 1.1*settle + .46*ease(.03,.17,launch)*(1-ease(.17,.31,launch));
   const attitude = .16*flare + .22*rotation - .017*settle;
   const ca = cos(attitude), sa = sin(attitude);
-  const roll = control*(bank + gust*.018*sin(phase*1.8));
-  // Orbit from above the tail to below it continuously. A slight rear-quarter
-  // view at the crossover keeps the spinner, cockpit and tail distinguishable.
+  // Keep the nose on the flight path. Neither a dive nor a gust is a turn.
+  const roll = control*bank;
   const cue = Math.tanh(1.42*flightAngle + .64*pitchLag);
-  const pitch = .47 - .25*g + control*(.91*cue - .21*cue*cue);
-  const quarter = .42*(1-ease(0,.47,abs(pitch)))*(1-ease(0,.8,abs(turn)));
-  const taxi = arriving ? .3+.9*g : departing ? 1.2*(1-ease(.23,.87,launch)) : 1.2*g+.3*flare;
-  const yaw = taxi + control*(turn*.52+quarter);
-  const run = arriving ? -11*(1-landing)**3
-    : departing ? 10*ease(0,.53,launch)*(1-ease(.53,1,launch)) : -11*flare;
+  const diving = diveBlend ?? ease(0,.12,-sin(flightAngle)/sin(1.26));
+  const pitch = .47 - .25*g + control*((cue>0 ? .91-.21*cue : .57)*cue - .49*diving);
+  const taxi = departing ? 1.2*(1-ease(.08,.34,launch)) : 1.2*g;
+  const yaw = taxi + control*turn*.52;
+  const run = arriving ? -7*sin(PI*landing)
+    : departing ? 7*sin(PI*clamp(launch/.34)) : 0;
   const zoom = 1 + .24*g*g - .21*abs(sin(roll));
   const elevator = .28*control*cue + .25*flare + .3*rotation;
 

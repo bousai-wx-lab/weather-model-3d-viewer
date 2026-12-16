@@ -20,7 +20,7 @@ function axis(a,b) {
 }
 
 export function drawSkyHero(mesh,{phase=0,bank=0,grounded=0,turn=0,gust=0,
-  approach=0,landing=-1,launch=-1,flightAngle=0,pitchLag=0}) {
+  approach=0,landing=-1,launch=-1,flightAngle=0,pitchLag=0,diveBlend}) {
   const suit='#0c514e', sea='#13817a', jade='#27a698', deep='#103738';
   const rubber='#111c24', carbon='#20303b', steel='#465762', silver='#bacfd1';
   const gold='#e5a13a', light='#a3ffed', skin='#bd805c', hair='#321f1b';
@@ -39,13 +39,13 @@ export function drawSkyHero(mesh,{phase=0,bank=0,grounded=0,turn=0,gust=0,
   const wave=sin(phase*.47),flutter=gust*sin(phase*1.8);
   const slope=sin(flightAngle)/sin(1.26);
   const dive=Math.max(0,-slope),rise=Math.max(0,slope);
-  // Move over the outstretched shoulder as we cross the flight axis. The
-  // feet, face and fist remain legible between the dorsal and ventral views.
-  const orbit=ease(.04,.45,dive)*(1-.59*ease(.51,.94,dive));
-  const pitch=mix(.72+.49*rise-1.58*dive+.42*pitchLag,1.37,g);
-  const yaw=air*(.63*orbit+turn*.14);
-  const roll=bank*.67*air;
-  const heading=turn*.24*air,elevation=(.105*rise-.105*dive)*air,twistLead=turn*.2*air;
+  const diving=diveBlend??ease(0,.12,dive);
+  // Yaw only follows a change of course. Ease from the rear view into
+  // the dive without orbiting to either side of the flight axis.
+  const pitch=mix(.65+.50*rise-.96*diving-.60*dive+.16*pitchLag,1.37,g);
+  const yaw=air*turn*.56;
+  const roll=bank*.44*air;
+  const heading=turn*.165*air,elevation=(.105*rise-.105*dive)*air,twistLead=turn*.14*air;
   const ch=cos(heading),sh=sin(heading),ce=cos(elevation),se=sin(elevation);
   const cr=cos(twistLead),sr=sin(twistLead);
   // The upper body leans into a turn first. The rigid shoulder frame also
@@ -151,6 +151,29 @@ export function drawSkyHero(mesh,{phase=0,bank=0,grounded=0,turn=0,gust=0,
     },i%3===0?'#4a2b20':'#39221b',.16);
   }
 
+  // Reach along the course from the pelvis, keeping the same arm extended
+  // through left/right reversals. The arm banks with the chest to leave
+  // clearance for the head. Solve the elbow on the circle at
+  // the intersection of the upper-arm and forearm reach spheres.
+  function reachForward(shoulder) {
+    const azimuth=(.205+.034*diving)*turn, elevation=.15+.063*rise-.325*diving-.046*dive;
+    const x=sin(azimuth)*cos(elevation), z=sin(elevation);
+    const dir=[x,cos(azimuth)*cos(elevation),z];
+    const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+    const along=dot(shoulder,dir);
+    const upper=30,lower=26,span=51;
+    const distance=along+Math.sqrt(span*span-dot(shoulder,shoulder)+along*along);
+    const wrist=dir.map(n=>n*distance);
+    const hand=dir.map(n=>n*(distance+9));
+    const axis=wrist.map((n,i)=>(n-shoulder[i])/span);
+    const bend=[1,0,-.58*diving];
+    const parallel=dot(bend,axis);
+    const normal=bend.map((n,i)=>n-axis[i]*parallel);
+    const run=(upper*upper+span*span-lower*lower)/(2*span);
+    const radius=Math.sqrt(upper*upper-run*run)/hypot(...normal);
+    const elbow=shoulder.map((n,i)=>n+run*axis[i]+radius*normal[i]);
+    return [elbow,wrist,hand];
+  }
   for(const h of [-1,1]) {
     const leading=h===1;
     const p=(x,y,z)=>[x*h,y,z];
@@ -171,7 +194,10 @@ export function drawSkyHero(mesh,{phase=0,bank=0,grounded=0,turn=0,gust=0,
       pose(p(34-7*dive,9-11*dive,-10+4*dive+flex),p(23+33*brace+3*charge,-4+20*brace,-5+19*brace));
     const hand=leading?reach(wrist,9,[22+10*impact,-15+17*charge,-6-24*impact],swing-armBend):
       pose(p(30-6*dive,2-11*dive,-15+4*dive+flex),p(22+41*brace,-15+25*brace,-6+21*brace));
-    const [a,b,c,d]=[shoulder,elbow,wrist,hand].map(q=>body(...q,1));
+    const a=body(...shoulder,1);
+    const joints=[elbow,wrist,hand].map(q=>body(...q,1));
+    const extension=leading?air*(1-armFold):0;
+    const [b,c,d]=extension?reachForward(a).map((q,i)=>blend(joints[i],q,extension)):joints;
     const arm=axis(a,b),forearm=axis(b,c),glove=axis(c,d);
     mesh.tube(body(h*12,49,0),a,7.6,8,sea,.15,12);
     form(arm,[[-.22,2],[-.12,7],[0,8.5],[.18,8.2],[.32,6.8],[.52,7,7.7],
