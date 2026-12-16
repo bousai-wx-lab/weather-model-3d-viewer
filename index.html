@@ -7,11 +7,11 @@
   <meta name="description" content="気象庁のMSMの3時間予報を、風・降水・雲・湿数の立体地図で見るツール。">
   <meta name="theme-color" content="#101318">
   <title>Weather Model 3D Viewer | Bousai Wx Lab</title>
-  <link rel="stylesheet" href="style.css?v=flight-touch-lock-1">
+  <link rel="stylesheet" href="style.css?v=flight-resume-1">
   <link rel="icon" href="bousai-wx-lab-icon.png" type="image/png">
   <meta name="referrer" content="no-referrer">
   <link rel="canonical" href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/">
-  <script type="module" src="forecast-3d.js?v=flight-touch-lock-1"></script>
+  <script type="module" src="forecast-3d.js?v=flight-resume-1"></script>
   <script type="module" src="analytics-consent.js?v=2"></script>
 </head>
 <body>
@@ -66,7 +66,10 @@
           <div id="volume-lock" hidden><strong id="volume-lock-status" role="status"></strong><span id="volume-lock-range"></span></div>
         </div>
         <div id="volume-message" role="status" hidden></div>
-        <div id="volume-scale"></div>
+        <div id="volume-scale">
+          <span id="volume-flight-state" role="status" aria-atomic="true"><strong></strong><span></span></span>
+          <span id="volume-bearing"></span>
+        </div>
         <div class="flight-guide">
           <b>マウス移動</b><span>上下で昇降　左右で旋回</span>
           <b>ホイール</b><span>前へ 加速　手前へ 減速</span>
@@ -237,6 +240,7 @@
           <p>飛行中はホイールを前に回すと加速し、手前に回すと減速します。標準からは同じ方向に2目盛りで高速または低速に届きます。スライダーで細かく調整したり、「低速」「標準」「高速」を直接選んだりできます。飛行速度の％は低速から高速までの設定位置です。0%でも低速で飛びます。実際の対地速度は高度などで変わり、km/hで表示されます。</p>
           <p>反応速度は「遅め」「標準」「速め」から選べます。「遅め」では昇降や旋回がゆっくり始まります。「左右の旋回」は1秒間に向きを変える角度の上限、「上下の角度」は画面の水平線を基準に昇降するときの角度の上限です。高さの倍率や速度によっては上限に届かないこともあります。4項目とも初めは「標準」で、変更はこのブラウザーに保存されます。</p>
           <p class="flight-phone-help">スマホでは操縦パッドでも飛べます。中央から離すほど大きく舵を切れます。指を離すとそのときの方角と角度で直進し、地図をタップしてロックオン、もう一度タップで解除。「操縦設定」で一時停止し、パッド中央の「水平」で水平飛行に戻ります。飛行中もパッド脇のスライダーで速度を変えられます。</p>
+          <p class="flight-phone-help">地図の左下に飛行状態が出ます。別のアプリから戻って一時停止しているときは、地図をタップすると目的地を保ったまま再開します。「表示設定」を開いたときは「操縦に戻る」で再開します。予報範囲の端で止まったら、内側へ旋回してください。</p>
           <p>操縦設定でEscを押すと飛行を再開します。飛行中は「飛行を終了」かEscで通常の地図操作に戻ります。</p>
           <p>飛行アイコンの動きは演出です。羽先の揺れには飛行位置のMSMの水平風を使い、モデルの地上10 mより低い場所では10 mの風を使います。高さは視点の位置です。</p>
           <p>「全域」でモデル全体を真上から見渡せます。「北↑」で北を上にし、「初期視点」で最初の位置に戻ります。タッチ画面では「＋」「−」やピンチで拡大・縮小できます。</p>

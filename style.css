@@ -1333,7 +1333,7 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
 }
 
 /* Give the thumb its own space instead of covering the flight path. */
-.flight-panel, #volume-flight-back, .flight-phone-help { display: none; }
+.flight-panel, #volume-flight-back, .flight-phone-help, #volume-flight-state { display: none; }
 @media (pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 520px) and (orientation: landscape) {
   /* Keep the forecast and flight controls in fixed rows, even when the
      speed indicator appears. Let the map use all remaining height. */
@@ -1364,6 +1364,21 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
   .volume-site { top: 6px; left: 6px; padding: 4px 7px; font-size: 12px; }
   .volume-credit { inset: auto auto 0 5px; font-size: 9px; }
   #volume-scale { bottom: 20px; left: 6px; font-size: 10px; padding: 2px 5px; }
+  #volume-dialog[data-bird] #volume-scale {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 1px 10px;
+    max-width: calc(100% - 12px); padding: 4px 7px; line-height: 1.35;
+  }
+  #volume-dialog[data-bird] #volume-flight-state {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #eff8fa;
+  }
+  #volume-flight-state strong { color: var(--accent); white-space: nowrap; }
+  #volume-flight-state strong::before {
+    content: ""; display: inline-block; width: 7px; height: 7px;
+    margin-right: 5px; vertical-align: .09em; border-radius: 50%; background: currentColor;
+  }
+  #volume-flight-state span:empty, #volume-bird-status { display: none; }
+  #volume-dialog[data-bird="paused"] #volume-flight-state strong,
+  #volume-flight-state[data-edge] strong { color: #ffda8d; }
   @media (orientation: portrait), (max-width: 539px) {
     .volume-head { row-gap: 3px; padding-block: 4px; }
     .tool-forecast-label { flex-direction: column; align-items: stretch; gap: 1px; color: var(--muted); font-size: 11px; }
@@ -1387,7 +1402,9 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
   }
   @media (orientation: portrait) {
     #volume-dialog[data-bird][data-flight-settings] .volume-body {
-      grid-template-rows: minmax(0,1fr) min(75%,310px);
+      /* Leave room for both the destination and the resume hint when
+         browser toolbars shorten the map. The settings pane scrolls. */
+      grid-template-rows: minmax(0,1fr) clamp(116px,100% - 200px,310px);
     }
   }
   #volume-dialog[data-bird]:not([data-flight-settings]) .volume-controls,
