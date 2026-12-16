@@ -908,6 +908,9 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       setEyeHeight(Math.max(2,view.focusHeight-ground));
     }
     focusHeight();
+    // A finer terrain tile may change either end of the sightline while
+    // the finger is still resting on the map.
+    if (grab?.ray) dragPhoneGround(grab.ray);
   }
   // Capture only the samplers needed during the synchronous mesh build.
   // Newly exposed ground starts at the previous wider ring's visible height.
@@ -1382,14 +1385,17 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   function startGrab(e,x,y) {
     const id=e.pointerId;
     if (phone.matches && e.pointerType==='touch') {
-      // Use one scale for the entire swipe, even across the horizon. Estimate
-      // the visible ground span, limiting the slant range at shallow angles.
+      // Keep the familiar overhead pan, also used when there is no surface
+      // under the finger. For oblique views pick the first visible hillside
+      // or sea surface once, before the camera starts moving.
       const height=eyeHeight();
       const tilt=Math.max(.5,Math.abs(Math.sin(view.pitch)));
       const depth=view.distance+height*view.exaggeration/(1000*tilt);
       const minimum=view.mode==='eye' ? Math.max(view.radius,flightKm(height)) : view.radius;
       const span=clamp(2*depth/view.lens,minimum,8*view.radius);
-      return {id,phoneScale:1.5*span/Math.max(1,canvas.clientHeight)};
+      const point=view.mode==='eye' && view.pitch<Math.PI/2
+        ? flightPoint(flightRay(x,y)) : null;
+      return {id,point,phoneScale:1.5*span/Math.max(1,canvas.clientHeight)};
     }
     const point=groundPoint(x,y,renderedHeight);
     const height=point ? renderedHeight(point) : NaN;
@@ -1399,6 +1405,43 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     // Sky drags have no ground anchor. Keep them usable at low altitude
     // without multiplying their speed by vertical relief.
     return Math.max(view.radius,flightKm(eyeHeight()))/Math.max(1,canvas.clientHeight);
+  }
+  function dragPhoneGround({h,v}) {
+    const [lon,lat]=grab.point;
+    const height=renderedHeight(grab.point);
+    if (!Number.isFinite(height)) return false;
+    const anchor={lon,lat,kx:KM_LAT};
+    const elevation=()=>height;
+    let bestLon=view.lon,bestLat=view.lat,bestError=Infinity;
+    let lower=-Infinity,upper=Infinity;
+    const focal=view.lens*canvas.clientHeight/2;
+    // Translation along the line of sight can be much larger than the local
+    // map scale. Measure convergence on screen, not in kilometres.
+    for (let pass=0;pass<10;pass++) {
+      const trial=view.focusHeight;
+      const hit=groundIntersection(view,h,v,elevation);
+      if (!hit) break;
+      view.lon+=lon-hit[0];
+      view.lat+=lat-hit[1];
+      keepViewInBounds();
+      focusHeight();
+      const p=camera(view,1,1).transform(anchor,0,0,height);
+      if (p.depth<=view.near) break;
+      const error=Math.hypot(p.right/p.depth-h,p.up/p.depth-v);
+      if (error<bestError) {
+        bestError=error;
+        bestLon=view.lon; bestLat=view.lat;
+        if (error*focal<.25) return true;
+      }
+      // At constant clearance the eye rises and falls over terrain. Bisect
+      // once two trial heights straddle the solution on a slope.
+      if (view.focusHeight>trial) lower=trial;
+      if (view.focusHeight<trial) upper=trial;
+      if (Number.isFinite(lower) && Number.isFinite(upper)) view.focusHeight=(lower+upper)/2;
+    }
+    view.lon=bestLon; view.lat=bestLat;
+    focusHeight();
+    return Number.isFinite(bestError);
   }
   function dragGround(x,y,dx,dy) {
     const elevation=()=>grab.height;
@@ -2537,7 +2580,12 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     } else {
       if (grab?.id!==e.pointerId) grab=startGrab(e,...prev);
       if (grab.phoneScale) {
-        move(-dx*grab.phoneScale,dy*grab.phoneScale,true);
+        if (grab.point) grab.ray=screenRay(x,y);
+        if (!grab.point || !dragPhoneGround(grab.ray)) {
+          grab.ray=null;
+          grab.point=null;
+          move(-dx*grab.phoneScale,dy*grab.phoneScale,true);
+        }
       } else if (!grab.point || !dragGround(x,y,dx,dy)) {
         // A ray that crosses the horizon loses its ground anchor. Keep the
         // same gesture moving using the camera-relative drag until release.
