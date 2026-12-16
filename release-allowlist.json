@@ -84,7 +84,9 @@
     "volume-viewer.js": {
       "localStorage": [
         "window.localStorage.getItem(qualityKey)",
-        "window.localStorage.setItem(qualityKey,quality)"
+        "window.localStorage.setItem(qualityKey,quality)",
+        "window.localStorage.getItem(flightKey)",
+        "window.localStorage.setItem(flightKey,JSON.stringify(flightOptions))"
       ]
     },
     "analytics-consent.js": {
