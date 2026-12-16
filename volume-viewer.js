@@ -2400,7 +2400,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     gesture=null;
     if (pointers.size===2) {
       const [a,b]=pointers.values();
-      gesture={a,b,mode:null,frame:0};
+      gesture={a,b,mode:null,frame:0,phone:phone.matches,pending:false};
     }
   }
   function clearMapPointers() {
@@ -2410,7 +2410,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     resetGesture();
   }
   window.addEventListener('blur',clearMapPointers);
-  function applyGesture() {
+  function applyGesture(ending=false) {
     const g=gesture;
     g.frame=0;
     const [a,b]=pointers.values();
@@ -2418,19 +2418,36 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const span=Math.hypot(ax,ay), next=Math.hypot(bx,by);
     const angle=Math.atan2(ax*by-ay*bx,ax*bx+ay*by);
     const y1=a[1]-g.a[1], y2=b[1]-g.b[1], dy=(y1+y2)/2;
-    const dx=(a[0]-g.a[0]+b[0]-g.b[0])/2;
+    const x1=a[0]-g.a[0], x2=b[0]-g.b[0], dx=(x1+x2)/2;
     // Ignore near-coincident fingers and crossings when measuring rotation.
     const canTurn=Math.min(span,next)>=20 && Math.abs(angle)<Math.PI*.75;
     if (!g.mode) {
       const twist=canTurn ? Math.abs(angle)*Math.min(span,next) : 0;
       const pinch=Math.abs(next-span);
-      // Choose one operation until a finger lifts. Compare travel per finger
-      // so vertical motion wins only when both fingers are moving together.
-      if (y1*y2>0 && Math.min(Math.abs(y1),Math.abs(y2))>=3 &&
+      // Choose one operation until a finger lifts. On phones, compare the
+      // midpoint motion with the change in the vector between the fingers.
+      if (g.phone) {
+        const parallel=Math.hypot(dx,dy), relative=Math.hypot(x1-x2,y1-y2);
+        if (parallel>=4 && parallel>=.8*relative) g.mode='look';
+        else if (!ending && Math.min(Math.hypot(x1,y1),Math.hypot(x2,y2))<3) {
+          // A leading finger alone can resemble a twist or pinch. Keep both
+          // starting points until its partner catches up or an anchor is clear.
+          const first=!g.pending;
+          g.pending=true;
+          if (relative<16) return;
+          if (first) {
+            g.frame=requestAnimationFrame(()=>applyGesture());
+            return;
+          }
+        }
+      } else if (y1*y2>0 && Math.min(Math.abs(y1),Math.abs(y2))>=3 &&
           Math.abs(dy)>=Math.max(6,Math.abs(dx),pinch/2,twist/2)) g.mode='tilt';
-      else if (pinch>=6 && pinch>=twist) g.mode='travel';
-      else if (twist>=6 && Math.abs(angle)>=.035) g.mode='rotate';
-      else return;
+      if (!g.mode) {
+        if (pinch>=6 && pinch>=twist) g.mode='travel';
+        else if (twist>=6 && Math.abs(angle)>=.035) g.mode='rotate';
+        else return;
+      }
+      g.pending=false;
       if (g.mode!=='travel') useCameraPosition();
     }
     // Advance the baseline once per frame. A stopped pinch must not keep
@@ -2443,8 +2460,13 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       if (ticks && Math.abs(angle)<Math.PI*.75) travelAlongView(ticks);
       return;
     }
-    if (g.mode==='tilt') view.pitch-=dy*clamp(2.4/Math.max(1,canvas.clientHeight),.003,.008);
-    else if (canTurn) view.yaw+=angle;
+    if (g.mode==='look') {
+      // Match Shift-drag directions, with the same reach in either orientation.
+      const radiansPerPixel=.7/deg;
+      view.yaw+=dx*radiansPerPixel;
+      view.pitch-=dy*radiansPerPixel;
+    } else if (g.mode==='tilt') view.pitch-=dy*clamp(2.4/Math.max(1,canvas.clientHeight),.003,.008);
+    else if (canTurn) view.yaw+=angle*(g.phone ? 1.75 : 1);
     cameraChanged();
   }
   canvas.onpointerdown=e=>{
@@ -2472,7 +2494,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     }
     pointers.set(e.pointerId,[x,y]);
     if (pointers.size>1) {
-      if (gesture && !gesture.frame) gesture.frame=requestAnimationFrame(applyGesture);
+      if (gesture && !gesture.frame) gesture.frame=requestAnimationFrame(()=>applyGesture());
       return;
     }
     if (e.shiftKey) {
@@ -2493,9 +2515,9 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   };
   function releasePointer(e) {
     if (!pointers.has(e.pointerId)) return;
-    if (gesture?.frame && e.type==='pointerup') {
-      cancelAnimationFrame(gesture.frame);
-      applyGesture();
+    if ((gesture?.frame || gesture?.pending) && e.type==='pointerup') {
+      if (gesture.frame) cancelAnimationFrame(gesture.frame);
+      applyGesture(true);
     }
     pointers.delete(e.pointerId);
     finishMapTap(e,grab?.tap);

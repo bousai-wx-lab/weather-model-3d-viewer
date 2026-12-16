@@ -11,7 +11,7 @@
   <link rel="icon" href="bousai-wx-lab-icon.png" type="image/png">
   <meta name="referrer" content="no-referrer">
   <link rel="canonical" href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/">
-  <script type="module" src="forecast-3d.js?v=rain-motion-1"></script>
+  <script type="module" src="forecast-3d.js?v=touch-look-1"></script>
   <script type="module" src="analytics-consent.js?v=2"></script>
 </head>
 <body>
@@ -49,7 +49,7 @@
     </section>
     <div class="volume-body" inert>
       <div class="volume-stage">
-        <canvas id="volume-canvas" tabindex="0" aria-label="気象の立体地図。ホイールで前後に進み、ドラッグで移動、Shift＋ドラッグで見回せます。タッチは1本指で移動、2本指をひねって回転、そろえて上下に動かして見上げ・見下ろし、開くと前進、閉じると後退します。地表や海面をダブルクリック、または指やペンでダブルタップするとその地点へ移動します。"></canvas>
+        <canvas id="volume-canvas" tabindex="0" aria-label="気象の立体地図。ホイールで前後に進み、ドラッグで移動、Shift＋ドラッグで見回せます。タッチは1本指で移動、2本指をひねって回転、そろえて上下に動かして見上げ・見下ろし、開くと前進、閉じると後退します。スマホでは2本指をそろえて左右にも見回せます。地表や海面をダブルクリック、または指やペンでダブルタップするとその地点へ移動します。"></canvas>
         <div id="volume-names" aria-label="地図上の地名"></div>
         <canvas id="volume-bird-model" width="600" height="540" aria-hidden="true" hidden></canvas>
         <div id="volume-destination" aria-hidden="true" hidden></div>
@@ -152,7 +152,7 @@
             <button type="button" id="volume-zenith">真上</button><button type="button" id="volume-horizon">水平</button><button type="button" id="volume-nadir">真下</button>
             <button type="button" id="volume-fit" title="モデルの全域を表示">全域</button><button type="button" id="volume-north" title="北を上に戻す">北↑</button><button type="button" id="volume-home" title="初期視点に戻す">初期視点</button>
           </div>
-          <small id="volume-touch-help">1本指で移動。2本指を開くと前進、閉じると後退。ひねると回転し、そろえて上下に動かすと視線が上下します。指やペンでダブルタップすると、その地点へ移動します。</small>
+          <small id="volume-touch-help">1本指で移動、ダブルタップでその地点へ。2本指をそろえて上下に見回せます。スマホでは左右も同様です。ひねると回転、開くと前進、閉じると後退します。</small>
         </section>
         <section class="volume-control-section" aria-labelledby="volume-layer-heading">
           <h3 id="volume-layer-heading">表示する要素</h3>
@@ -236,7 +236,7 @@
         </details>
         <details><summary>操作・データの読み方</summary>
           <p>ホイールで視線に沿って前進・後退します。上空では大きく進み、地面に近づくほどゆっくり進みます。「真下」での下降は、ひと刻みで地表からの高さの約2割、最大25 kmが目安です。地面をドラッグすると、地表からの高さを保ちながら、つかんだ地点が指やポインターに付いてきます。空をドラッグすると同じ対地高度で移動します。Shift＋ドラッグで見回せます。矢印キーまたはW・A・S・Dでも移動できます。地表や海面をダブルクリックすると、地表からの高さと画角を保ってその地点へ移動します。</p>
-          <p>スマホ・タブレットの通常地図では、1本指やペンで地図を動かせます。地表や海面を指やペンでダブルタップすると、その地点へ移動します。2本指を開くと視線に沿って前進し、閉じると後退します。2本指をひねると地図が回転します。2本指をそろえて下に滑らせると空の方へ、上に滑らせると地面の方へ視線が動きます。操作を切り替えるときはいったん指を離してください。</p>
+          <p>スマホ・タブレットの通常地図では、1本指やペンで地図を動かせます。地表や海面を指やペンでダブルタップすると、その地点へ移動します。2本指を開くと視線に沿って前進し、閉じると後退します。2本指をひねると地図が回転します。2本指をそろえて下に滑らせると空の方へ、上に滑らせると地面の方へ視線が動きます。スマホでは2本指をそろえて左右や斜めにも見回せます。操作を切り替えるときはいったん指を離してください。</p>
           <p>「飛行モード」ではワシ・飛行機・ヒーローを選べます。地図の上側で上昇、下側で下降、左右で旋回します。マウスを中央に戻すと直進し、枠外に出ると出た位置の舵を保ちます。飛行中は地図を右クリック、スマホ・タブレットでは「操縦設定」ボタンをタップすると、一時停止して操縦設定を開きます。「飛行を再開」で戻れます。着地後は地図を左クリックまたはタップして離陸します。周囲に大きな起伏がある場所では、周囲の地形より高く上昇してから前進します。</p>
           <p>飛行中に地表や海面をPCでは左クリック、スマホ・タブレットでは指やペンでタップすると、その地点にロックオンして上空へ向かいます。目印と残りの距離が表示され、マウスを動かしても進路は変わりません。別のタブやアプリから戻ると、同じ目的地への飛行を再開します。地図のどこかをもう一度左クリックまたはタップするか、目的地の上空を通過すると手動操縦に戻ります。スマホ・タブレットでは操縦パッドを動かしても解除できます。ロックオン中もホイールやスライダーで速度を変えられます。</p>
           <p>飛行中はホイールを前に回すと加速し、手前に回すと減速します。標準からは同じ方向に2目盛りで高速または低速に届きます。スライダーで細かく調整したり、「低速」「標準」「高速」を直接選んだりできます。飛行速度の％は低速から高速までの設定位置です。0%でも低速で飛びます。実際の対地速度は高度などで変わり、km/hで表示されます。</p>
