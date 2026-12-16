@@ -7,11 +7,11 @@
   <meta name="description" content="気象庁のMSMの3時間予報を、風・降水・雲・湿数の立体地図で見るツール。">
   <meta name="theme-color" content="#101318">
   <title>Weather Model 3D Viewer | Bousai Wx Lab</title>
-  <link rel="stylesheet" href="style.css?v=phone-layout-1">
+  <link rel="stylesheet" href="style.css?v=phone-course-1">
   <link rel="icon" href="bousai-wx-lab-icon.png" type="image/png">
   <meta name="referrer" content="no-referrer">
   <link rel="canonical" href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/">
-  <script type="module" src="forecast-3d.js?v=flight-quality-1"></script>
+  <script type="module" src="forecast-3d.js?v=phone-course-1"></script>
   <script type="module" src="analytics-consent.js?v=2"></script>
 </head>
 <body>
@@ -73,12 +73,12 @@
           <div class="flight-level">対地高度 <strong id="volume-flight-height"></strong></div>
           <button id="volume-flight-action" type="button"></button>
           <button id="volume-flight-settings" type="button" aria-controls="volume-controls">表示設定</button>
-          <span class="flight-pad-hint">パッドで操縦・離すと直進</span>
+          <span class="flight-pad-hint">中央タップで水平に戻る</span>
         </div>
-        <div id="volume-flight-pad" role="group" aria-label="操縦パッド。上で上昇、下で下降、左右で旋回。指を離すと直進します。">
+        <div id="volume-flight-pad" role="group" aria-label="操縦パッド。上で上昇、下で下降、左右で旋回。指を離すとその角度で直進します。">
           <span aria-hidden="true">上昇</span><span aria-hidden="true">下降</span>
           <span aria-hidden="true">◀</span><span aria-hidden="true">▶</span>
-          <i id="volume-stick" aria-hidden="true"></i>
+          <button type="button" id="volume-stick" aria-label="水平に戻す">水平</button>
         </div>
       </section>
       <aside class="volume-controls" id="volume-controls" aria-label="3D表示の設定">
@@ -95,6 +95,7 @@
             <strong>↑ 上昇　↓ 下降　← → 旋回</strong>
             <span class="bird-mouse">中央で直進。左クリックで減速、右クリックで加速します。飛行中は左ダブルクリックで反応を遅く、右ダブルクリックで速くできます。地図の外で一時停止し、着地後は左ダブルクリックで離陸します。</span>
             <span class="bird-touch">指を離すと直進します。地図をタップすると速度が変わり、着地後はダブルタップで離陸します。</span>
+            <span class="flight-phone-help">上昇・下降の角度も保ちます。パッド中央の「水平」をタップすると、今の方角のまま水平飛行に戻ります。</span>
             <span id="volume-bird-status" role="status" hidden></span>
           </div>
           <div class="volume-height-readout"><span>地表からの高さ</span><strong id="volume-agl">—</strong></div>
@@ -195,7 +196,7 @@
           <p>「飛行モード」ではワシ・飛行機・ヒーローを選べます。地図の上側で上昇、下側で下降、左右で旋回します。中央に戻すか指を離すと直進します。飛行中は左クリックで1段階減速、右クリックで1段階加速します。高速での加速、低速での減速はできません。</p>
           <p>マウスの反応は「遅め・標準・速め」の3段階で、初めは「標準」です。飛行中に左ダブルクリックで1段階遅く、右ダブルクリックで1段階速くなります。遅いほど中央の遊びが広くなり、旋回や上昇・下降がゆっくり始まります。飛行速度は変わりません。</p>
           <p>タッチ操作では地図をタップするたびに標準→高速→低速→標準の順に切り替わります。低速はワシの滑空をイメージした速さで、標準と高速は高度に応じて速く進みます。地形に着地すると停止し、左ダブルクリックまたはダブルタップで離陸します。「飛行を終了」かEscで通常の地図操作に戻ります。</p>
-          <p class="flight-phone-help">スマホでは地図の外の操縦パッドでも飛べます。中心から離すほど大きく曲がり、上昇・下降も速くなります。速度ボタンは着地すると「離陸」に変わります。</p>
+          <p class="flight-phone-help">スマホでは地図の外の操縦パッドでも飛べます。中心から離すほど大きく曲がり、上昇・下降も速くなります。地図やパッドから指を離すと、そのときの方角と角度で直進します。水平に戻すときはパッド中央の「水平」をタップしてください。速度ボタンは着地すると「離陸」に変わります。</p>
           <p>飛行アイコンの動きは演出です。羽先の揺れには飛行位置のMSMの水平風を使い、モデルの地上10 mより低い場所では10 mの風を使います。高さは視点の位置です。</p>
           <p>「全域」でモデル全体を真上から見渡せます。「北↑」で北を上にし、「初期視点」で最初の位置に戻ります。タッチ画面では「＋」「−」やピンチで拡大・縮小できます。</p>
           <p>全層では、地上10 mと上空の各気圧面・層間から粒を出します。上空では粒の位置と経過時間に応じて東西風・南北風・鉛直風を補間します。3時間後の対象日時が選べる場合は、次の初期値のFT3までの風の変化も追えます。風が強い区間ほど粒は速く進みます。</p>

@@ -1327,6 +1327,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   const mapLabel=canvas.getAttribute('aria-label');
   function birdState(state) {
     bird.state=dialog.dataset.bird=state;
+    stick.disabled=state==='landed';
     if (state!=='flying') {
       imagery.cancelPrefetch();
       cancelMouseClick();
@@ -1362,6 +1363,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       view.pitch=.17;
       setEyeHeight(clamp(eyeHeight(),12,high));
       bird={phase:0,effort:0,turn:0,bank:0,climb:0,x:0,y:0,fold:0,boost:0,gust:0,wind:0,sampleIn:0,gear:2,speed:0,
+        rise:0,heldSlope:null,
         approach:0,landing:-1,launch:-1,queued:false,
         touch:matchMedia('(pointer: coarse)').matches};
       showResponse();
@@ -1392,7 +1394,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (bird?.state==='flying') { birdState('paused'); cameraChanged(); }
   }
   canvas.addEventListener('pointerleave',e=>{ if (e.pointerType!=='touch') pauseBird(); });
-  canvas.addEventListener('pointercancel',()=>{
+  canvas.addEventListener('pointercancel',e=>{
+    if (bird && e.pointerType==='touch' && phone.matches && padPointer===null) holdCourse();
     if (bird) bird.tapStart=bird.tap=null;
     pauseBird();
   });
@@ -1433,24 +1436,48 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     // A circular dead zone preserves the bearing even close to the axes.
     const radius=Math.hypot(x,y);
     bird.mouse=mouse;
+    bird.levelAfterLaunch=false;
+    bird.heldSlope=null;
     const zone=mouse ? responses[responseIndex].zone : .08;
     const strength=clamp((radius-zone)/(1-zone),0,1)**1.12;
     bird.x=radius ? x/radius*strength : 0;
     bird.y=radius ? y/radius*strength : 0;
     if (bird.state!=='flying') birdState('flying');
   }
-  function straighten() {
-    if (bird) bird.turn=bird.climb=bird.x=bird.y=0;
+  function holdCourse() {
+    // Stop yaw immediately. Keep the actual rise per horizontal kilometre
+    // from the last frame, not the stick input or a fixed vertical speed.
+    bird.turn=bird.x=bird.y=0;
+    if (bird.boost || bird.state==='landed' || bird.heldSlope!==null) return;
+    bird.heldSlope=bird.speed ? bird.rise/bird.speed : 0;
   }
-  let padPointer=null;
+  function levelFlight() {
+    if (!phone.matches || !bird || bird.state==='landed') return;
+    // Finish the automatic lift away from the ground before levelling.
+    if (bird.boost) { bird.levelAfterLaunch=true; return; }
+    bird.levelAfterLaunch=false;
+    bird.turn=bird.x=bird.y=bird.climb=bird.rise=bird.approach=0;
+    bird.heldSlope=0;
+    view.pitch=0;
+    if (bird.state!=='flying') birdState('flying');
+    cameraChanged();
+  }
+  let padPointer=null,padTap=null;
   function centerPad(e) {
     if (padPointer===null || (e && e.pointerId!==padPointer)) return;
+    const tap=padTap;
+    padTap=null;
     padPointer=null;
     stick.style.transform='';
-    straighten();
+    if (tap) {
+      if (e?.type==='pointerup' && e.timeStamp-tap.time<=400 &&
+          Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<=10) levelFlight();
+    } else if (bird) holdCourse();
   }
   function movePad(e) {
     if (!bird || e.pointerId!==padPointer) return;
+    if (padTap && Math.hypot(e.clientX-padTap.x,e.clientY-padTap.y)<=10) return;
+    padTap=null;
     const rect=flightPad.getBoundingClientRect();
     if (!rect.width || !rect.height) { centerPad(); return; }
     steer(2*(e.clientX-rect.left)/rect.width-1,1-2*(e.clientY-rect.top)/rect.height);
@@ -1462,16 +1489,21 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     bird.touch=true;
     bird.tapStart=bird.tap=null;
     padPointer=e.pointerId;
+    padTap=e.target===stick ? {x:e.clientX,y:e.clientY,time:e.timeStamp} : null;
     flightPad.setPointerCapture(padPointer);
     movePad(e);
   };
   flightPad.onpointermove=movePad;
-  flightPad.onpointerup=flightPad.onpointercancel=flightPad.onlostpointercapture=centerPad;
+  flightPad.onpointerup=flightPad.onpointercancel=centerPad;
+  flightPad.onlostpointercapture=e=>{ if (e.target===flightPad) centerPad(e); };
   flightPad.oncontextmenu=e=>e.preventDefault();
+  // Pointer taps are handled by the pad so dragging from the button still
+  // steers. Keyboard and assistive activation have no pointer sequence.
+  stick.onclick=e=>{ if (e.detail===0 && padPointer===null) levelFlight(); };
   flightAction.onclick=()=>{
     if (!bird) return;
     if (bird.state==='landed') { takeOff(); return; }
-    if (bird.state!=='flying') steer(0,0);
+    if (bird.state!=='flying') birdState('flying');
     shiftGear();
   };
   get('flight-settings').onclick=()=>{
@@ -1480,6 +1512,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     get('controls').scrollTop=0;
   };
   get('flight-back').onclick=()=>{ delete dialog.dataset.flightSettings; };
+  function steerAt(x,y,mouse) {
+    const r=canvas.getBoundingClientRect();
+    steer(2*(x-r.left)/r.width-1,1-2*(y-r.top)/r.height,mouse);
+  }
   function steerBird(e) {
     if (padPointer!==null) return;
     if (!e.isPrimary) { bird.tapStart=null; return; }
@@ -1487,18 +1523,32 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     bird.touch=e.pointerType==='touch';
     if (e.type==='pointerdown') {
       bird.tapStart={id:e.pointerId,button:e.button,time:e.timeStamp,x:e.clientX,y:e.clientY,state:bird.state};
+      // A phone map tap changes speed only. Steer after a drag or a hold,
+      // so even a tap near the edge cannot change the retained direction.
+      if (bird.touch && phone.matches && bird.state!=='landed') {
+        const start=bird.tapStart;
+        start.pending=true;
+        if (bird.state!=='flying') birdState('flying');
+        setTimeout(()=>{
+          if (bird?.tapStart!==start) return;
+          bird.tapStart=null;
+          steerAt(start.x,start.y,false);
+        },400);
+        return;
+      }
     } else if (bird.tapStart && Math.hypot(bird.tapStart.x-e.clientX,bird.tapStart.y-e.clientY)>12) {
       bird.tapStart=null;
     }
-    if (bird.state==='landed') return;
-    const r=canvas.getBoundingClientRect();
-    steer(2*(e.clientX-r.left)/r.width-1,1-2*(e.clientY-r.top)/r.height,e.pointerType==='mouse');
+    if (bird.state==='landed' || bird.tapStart?.pending) return;
+    steerAt(e.clientX,e.clientY,e.pointerType==='mouse');
   }
   canvas.addEventListener('pointerup',e=>{
     if (!bird || padPointer!==null || !e.isPrimary) return;
-    // Stop steering immediately. The bank eases back to level independently.
-    if (e.pointerType==='touch') straighten();
     const start=bird.tapStart, previous=bird.tap;
+    if (e.pointerType==='touch') {
+      if (!phone.matches) bird.turn=bird.climb=bird.x=bird.y=0;
+      else if (!start?.pending) holdCourse();
+    }
     bird.tapStart=null;
     if (!start || start.id!==e.pointerId || start.button!==e.button || start.state!==bird.state ||
         (e.pointerType==='touch' && e.timeStamp-start.time>400) ||
@@ -1527,10 +1577,13 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     bird.launch=0;
     bird.speed=0;
     bird.boost=timing[avatar.value].launch*.7;
+    bird.heldSlope=null;
+    bird.rise=0;
     bird.x=bird.y=bird.turn=bird.bank=bird.climb=bird.approach=0;
     birdState('flying');
   }
   function flyStep(dt) {
+    if (bird.levelAfterLaunch && !bird.boost) levelFlight();
     const smooth=1-Math.exp(-dt*6);
     // Ease into steering, but level out promptly at centre. Do not slow
     // takeoff, the touch pad, the camera, or the speed controls.
@@ -1538,7 +1591,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       1-Math.exp(-dt*responses[responseIndex].rate) : smooth;
     bird.turn+=(bird.x-bird.turn)*(bird.x ? steering : smooth);
     bird.bank+=(bird.turn*1.04-bird.bank)*smooth;
-    bird.climb+=((bird.boost>0 ? 1 : bird.y)-bird.climb)*(bird.y && !bird.boost ? steering : smooth);
+    const holding=bird.heldSlope!==null;
+    if (!holding) bird.climb+=((bird.boost>0 ? 1 : bird.y)-bird.climb)*(bird.y && !bird.boost ? steering : smooth);
     bird.boost=Math.max(0,bird.boost-dt);
     view.yaw-=bird.turn*1.12*dt;
     // Hold altitude over descending terrain. Test the entire flight path
@@ -1551,15 +1605,16 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     // Flare over the last fraction of a second. The length of the approach
     // follows the descent rate, including low-speed and high-speed passes.
     const clearance=Math.max(0,eyeHeight()-2);
-    const zone=clamp(-bird.climb*vertical*.75,4,42);
+    const zone=clamp(-(holding ? bird.rise : bird.climb*vertical)*.75,4,42);
     const approach=bird.climb<0 && !bird.boost ? 1-ease(.08,1,clearance/zone) : 0;
     bird.approach=Math.max(approach,bird.approach*Math.exp(-dt*9));
     const braking=avatar.value==='airplane' ? .38 : .78;
     bird.speed+=(target*(1-braking*bird.approach)-bird.speed)*smooth;
+    bird.rise=holding ? bird.heldSlope*bird.speed : bird.climb*vertical;
     // Look along the same bearing and vertical scale as the flight path.
     // Retain a little foreground at level flight for visual orientation.
-    const slope=Math.atan2(vertical*bird.climb*view.exaggeration,Math.max(.018,bird.speed)*1000);
-    const aim=.12*(1-Math.abs(bird.climb))-clamp(slope,-1.26,1.26);
+    const slope=Math.atan2(bird.rise*view.exaggeration,Math.max(.018,bird.speed)*1000);
+    const aim=holding ? view.pitch : .12*(1-Math.abs(bird.climb))-clamp(slope,-1.26,1.26);
     view.pitch+=(aim+(.17-aim)*bird.approach-view.pitch)*smooth;
     let altitude=view.focusHeight;
     const steps=Math.max(1,Math.ceil(dt*60),Math.ceil(bird.speed*dt/Math.max(.005,grid.step/6)));
@@ -1575,7 +1630,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
         bird.edge=edge;
         birdStatus.textContent=edge ? '予報範囲の端です。旋回してください。' : '';
       }
-      altitude+=bird.climb*vertical*step;
+      altitude+=bird.rise*step;
       const point=[view.lon,view.lat], base=surfaceHeight(point)||0;
       const floor=Math.max(base,renderedHeight(point)||0);
       if (altitude<=floor+2 && bird.boost<=0) {

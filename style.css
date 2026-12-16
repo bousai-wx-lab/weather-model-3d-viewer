@@ -1313,10 +1313,16 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
   #volume-flight-pad span:nth-child(2) { bottom: 4%; left: 50%; translate: -50% 0; }
   #volume-flight-pad span:nth-child(3) { top: 50%; left: 6%; translate: 0 -50%; }
   #volume-flight-pad span:nth-child(4) { top: 50%; right: 6%; translate: 0 -50%; }
-  #volume-stick {
+  #volume-flight-pad #volume-stick {
     left: 50%; top: 50%; translate: -50% -50%; width: 25%; aspect-ratio: 1;
+    pointer-events: auto; touch-action: none; appearance: none; padding: 0;
+    color: #11343b; font-size: 11px; font-weight: 700; white-space: nowrap;
     background: radial-gradient(circle at 35% 25%, #c7fffa, #65c9c5 70%); border: 1px solid #c3fff7;
     border-radius: 50%; box-shadow: 0 3px 9px #031119b3;
+  }
+  #volume-stick::before {
+    content: ""; position: absolute; left: 50%; top: 50%; translate: -50% -50%;
+    width: 44px; height: 44px; border-radius: 50%;
   }
   #volume-dialog[data-bird="landed"] #volume-flight-pad { opacity: .5; }
   @media (orientation: landscape) {
@@ -1349,6 +1355,7 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
        Altitude is still visible on the map in this compact layout. */
     @container (max-height: 225px) {
       .flight-level, .flight-pad-hint { display: none; }
+      #volume-flight-pad #volume-stick { font-size: 10px; }
       #volume-flight-pad { height: clamp(94px, 100% - 54px, 150px); }
     }
     @container (max-height: 163px) {
