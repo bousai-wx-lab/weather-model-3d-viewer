@@ -9,7 +9,12 @@ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const selector=html.match(/<select id="volume-avatar"[^>]*>([\s\S]*?)<\/select>/)[1];
 const ids=[...selector.matchAll(/<option value="([^"]+)">/g)].map(m=>m[1]);
 assert.deepEqual(ids,Object.keys(flightModels));
-assert.equal(new Set(ids.map(id=>flightModels[id].draw)).size,12);
+assert(selector.includes('<option value="none">飛行モデルなし</option>'));
+assert.equal(flightModels.none.draw,null);
+assert.equal(flightModels.none.land,flightModels.eagle.land);
+assert.equal(flightModels.none.launch,flightModels.eagle.launch);
+const visibleIds=ids.filter(id=>id!=='none');
+assert.equal(new Set(visibleIds.map(id=>flightModels[id].draw)).size,12);
 
 const width=200,height=180;
 let pixels;
@@ -21,7 +26,7 @@ const paint=flightRenderer({width,height,getContext:type=>type==='2d'?ctx:null})
 const level={phase:1.42,bank:0,turn:0,climb:0,flightAngle:0,pitchLag:0,lift:.8,
   grounded:0,approach:0,landing:-1,launch:-1,shadow:0,gust:.92};
 
-for(const id of ids) {
+for(const id of visibleIds) {
   const {draw,land,launch}=flightModels[id];
   assert(land>0 && launch>0,id);
   function render(changes) {
@@ -65,4 +70,4 @@ for(const id of ids) {
   render({landing:1,grounded:1});
   render({launch:.34,grounded:.65});
 }
-console.log('Flight selectors, geometry, turns, landing and launch verified:',ids.length);
+console.log('Flight selectors, hidden model and visible model geometry verified:',ids.length);

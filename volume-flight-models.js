@@ -10,8 +10,9 @@ import { drawBeetle } from './volume-beetle.js?v=flight-12-2';
 
 // Seconds from contact to rest and from rest to full flight. The flight
 // controller supplies the same normalised time to every animated part.
+const defaultFlightTiming={land:1.55,launch:1.42};
 export const flightModels={
-  eagle:       {draw:drawBird,       land:1.55,launch:1.42},
+  eagle:       {draw:drawBird,       ...defaultFlightTiming},
   airplane:    {draw:drawAirplane,   land:1.35,launch:1.5},
   hero:        {draw:drawSkyHero,    land:1.05,launch:1.15},
   sleigh:      {draw:drawSleigh,     land:1.4, launch:1.4},
@@ -23,4 +24,5 @@ export const flightModels={
   paper:       {draw:drawPaperPlane, land:.92, launch:1.03},
   hangglider:  {draw:drawHangGlider, land:1.5, launch:1.5},
   beetle:      {draw:drawBeetle,     land:1.25,launch:1.15},
+  none:        {draw:null,           ...defaultFlightTiming},
 };

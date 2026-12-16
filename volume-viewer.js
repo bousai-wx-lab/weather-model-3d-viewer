@@ -1,5 +1,5 @@
 import { flightRenderer } from './volume-flight-render.js?v=flight-mobile-1';
-import { flightModels } from './volume-flight-models.js?v=flight-12-2';
+import { flightModels } from './volume-flight-models.js?v=flight-model-visibility-1';
 import { oceanGrid } from './volume-cloud-patterns.js?v=reuse-1';
 import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=reuse-1';
 import { canvasGraphics } from './volume-canvas.js?v=reuse-1';
@@ -1900,7 +1900,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     clearMapPointers();
     birdButton.setAttribute('aria-pressed',String(active));
     birdButton.textContent=active ? '飛行を終了' : '飛行モード';
-    birdModel.hidden=birdStatus.hidden=get('bird-help').hidden=!active;
+    birdModel.hidden=true;
+    birdStatus.hidden=get('bird-help').hidden=!active;
     flightModes.hidden=optionsPanel.hidden=flightAltitude.hidden=flightSpeed.hidden=!active;
     canvas.setAttribute('aria-label',active ? '飛行モード。マウスまたは操縦パッドの上で上昇、下で下降、左右で旋回。ホイールを前に回すと加速、手前に回すと減速。地図を左クリックまたは指やペンでタップしてロックオン。もう一度同じ操作で解除。右クリックかスマホ・タブレットの操縦設定ボタンで一時停止・操縦設定。着地後は左クリックかタップで離陸。Escで終了。' : mapLabel);
     if (active) {
@@ -2495,8 +2496,12 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
           bank:last.bank*(1-settle),turn:last.turn*(1-settle),shadow:last.shadow+(1-last.shadow)*settle};
       } else bird.pose.landing=(bird.landing-lead)/(1-lead);
     }
-    renderModel??=flightRenderer(birdModel);
-    renderModel(model.draw,bird.pose);
+    if (model.draw) {
+      renderModel??=flightRenderer(birdModel);
+      renderModel(model.draw,bird.pose);
+    }
+    const hideModel=!model.draw;
+    if (birdModel.hidden!==hideModel) birdModel.hidden=hideModel;
     if (landed && bird.queued && bird.landing===1) takeOff();
     return bird.state==='flying' || landingInMotion();
   }

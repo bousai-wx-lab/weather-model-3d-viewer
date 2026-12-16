@@ -12,10 +12,10 @@
   <meta name="referrer" content="no-referrer">
   <link rel="canonical" href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/">
   <link rel="preload" href="boundaries.json" as="fetch" crossorigin>
-  <link rel="modulepreload" href="volume-viewer.js?v=flight-12-2">
-  <link rel="modulepreload" href="volume-flight-models.js?v=flight-12-2">
+  <link rel="modulepreload" href="volume-viewer.js?v=flight-model-visibility-1">
+  <link rel="modulepreload" href="volume-flight-models.js?v=flight-model-visibility-1">
   <link rel="modulepreload" href="archive.js?v=reuse-1">
-  <script type="module" src="forecast-3d.js?v=forecast-header-1"></script>
+  <script type="module" src="forecast-3d.js?v=flight-model-visibility-1"></script>
   <script type="module" src="analytics-consent.js?v=2"></script>
 </head>
 <body>
@@ -42,6 +42,7 @@
           <option value="paper">紙飛行機</option>
           <option value="hangglider">ハンググライダー</option>
           <option value="beetle">カブトムシ</option>
+          <option value="none">飛行モデルなし</option>
         </select>
       </div>
       <div class="volume-forecast">
@@ -259,7 +260,7 @@
             <p class="flight-pad-help">地図の左下に飛行状態が出ます。一時停止中は地図をタップすると再開します。予報範囲の端で止まったら、内側へ旋回してください。<span class="flight-phone-help">「表示設定」を開いたときは「操縦に戻る」で再開します。</span></p>
             <p>「高解像度」は通常の地図と飛行モードの両方に適用されます。対応するPCでは近くの航空写真を最大4,096ピクセル四方で描きます。山や雲の影は地形と予報からの概算です。海面の波や光は見た目の演出です。写真や標高の読み込みには通信量とメモリを多く使います。スマホの通常地図や飛行モードで動きが重いときは「軽量」を選んでください。風の流線を減らし、地形や雲の描画を軽くします。</p>
             <p>操縦設定でEscを押すと飛行を再開します。飛行中は「飛行を終了」かEscで通常の地図操作に戻ります。</p>
-            <p>飛行アイコンの動きは演出です。羽先の揺れには飛行位置のMSMの水平風を使い、モデルの地上10 mより低い場所では10 mの風を使います。高さは視点の位置です。</p>
+            <p>飛行モデルの動きは演出です。羽先の揺れには飛行位置のMSMの水平風を使い、モデルの地上10 mより低い場所では10 mの風を使います。高さは視点の位置です。</p>
             <p>「全域」でモデル全体を真上から見渡せます。「北↑」で北を上にし、「初期視点」で最初の位置に戻ります。</p>
             <p>全層では、地上10 mと上空の各気圧面・層間から粒を出します。選んだ時刻の風に沿って粒が動き、上空では粒の位置に応じて東西風・南北風・鉛直風を補間します。風が強い区間ほど粒は速く進みます。</p>
             <p>初期表示は風速の5色で、先端の丸印はオフです。風速・鉛直風速・高度・気圧から色分けを選び、2色、3色、5色、7色のグラデーションを切り替えられます。「色と値をカスタマイズ」で各色と基準値を調整できます。</p>
