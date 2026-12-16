@@ -3,14 +3,14 @@ import { drawSkyHero } from './volume-sky-hero.js?v=flight-4';
 import { drawBird } from './volume-bird.js?v=stable-eagle-1';
 import { oceanGrid } from './volume-cloud-patterns.js?v=cloud-profiles-v22';
 import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=flight-smooth-1';
-import { canvasGraphics } from './volume-canvas.js?v=shared-quality-1';
+import { canvasGraphics } from './volume-canvas.js?v=horizon-center-1';
 import { createPlaceLabels } from './volume-labels.js?v=flight-scenery-1';
 import { groundLineOpacity,createGroundLineOverlay,createGroundImagery,groundMap,loadElevation,pressureOverlay,createSeaMask } from './volume-ground.js?v=flight-scenery-1';
 import { camera } from './volume-ground-cpu.js?v=cloud-steady-v15';
 import { createVolumeCoast } from './volume-coast.js?v=3d-japan-coast';
 import { elementScale, gridSample } from './layers.js?v=gsm-native-times';
 import { atHeight, cameraPosition, clamp, columnAt, groundIntersection, earthRadius, KM_LAT, kmLongitude, sunDirection, volumeGrid } from './volume-data.js?v=flight-quality-1';
-import { amedasGeometry, baseImage, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=shared-quality-1';
+import { amedasGeometry, baseImage, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=horizon-center-1';
 import { createWindColors, horizontalThreshold, tipDefaults, windStride } from './volume-wind-colors.js?v=wind-vertical-v29';
 
 const phases = elementScale('precipitation_phase');
@@ -1403,9 +1403,9 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   const speedNames=['低速','標準','高速'];
   // Ramp time is for a full throw from neutral. Pitch limits are in degrees/s.
   const responses=[
-    {label:'速め', zone:.14, ramp:0},
-    {label:'標準', zone:.17, ramp:2, power:1.5, brake:3, pitchRate:36, follow:4},
-    {label:'遅め', zone:.20, ramp:4, power:2, brake:2, pitchRate:15, follow:2.5},
+    {label:'速め', ramp:0},
+    {label:'標準', ramp:2, power:1.5, brake:3, pitchRate:36, follow:4},
+    {label:'遅め', ramp:4, power:2, brake:2, pitchRate:15, follow:2.5},
   ];
   const limitNames=['小','標準','最大'];
   const turnRates=[18/deg,30/deg,1.12];
@@ -1767,12 +1767,13 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   });
   function steer(x,y,mouse=false) {
     if (pauseMenu.open) return;
-    // A circular dead zone preserves the bearing even close to the axes.
     const radius=Math.hypot(x,y);
     if (!bird.x && !bird.y) bird.steerTime=performance.now();
     bird.levelAfterLaunch=false;
     bird.heldSlope=null;
-    const zone=mouse ? responses[flightOptions.response].zone : .08;
+    // Only touch input needs a buffer for finger placement. Mouse response
+    // timing is handled separately by advanceSteering, even near the centre.
+    const zone=mouse ? 0 : .08;
     // Allow full deflection a little inside the canvas or pad edge.
     const strength=clamp((radius-zone)/(.94-zone),0,1)**1.12;
     bird.x=radius ? x/radius*strength : 0;

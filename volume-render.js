@@ -250,6 +250,19 @@ vec3 seaColour(vec2 km,vec3 ray,float range,float light) {
   return mix(water*(.66+.34*light),sky,fresnel)+
     sunlightTint()*glint*light*smoothstep(0.,.16,sun.z);
 }
+// At the spherical horizon the viewing ray is tangent to sea level. Its
+// dot product with the radial unit vector equals -sin(dip). Differentiate
+// that contour in screen space to get its normal and signed pixel distance.
+vec3 oceanEdge() {
+  vec2 q=gl_FragCoord.xy*pixelAngle-1./lens;
+  float len=sqrt(1.+dot(q,q));
+  float side=limb.x+limb.y*q.y+limb.z*len;
+  vec2 gradient=vec2(0.,limb.y)+q*(limb.z/len);
+  return vec3(gradient,side/pixelAngle)/max(.0001,length(gradient));
+}
+float skyWeight(float pixels) {
+  return smoothstep(-.95,.95,pixels);
+}
 vec3 shadeScenery(vec3 photo) {
   float height=sceneVector.z;
   float day=smoothstep(-.14,.15,sun.z);
@@ -272,7 +285,12 @@ vec3 shadeScenery(vec3 photo) {
   surface=surface-excess+excess/(1.+4.*excess);
   if (glyph>.35) {
     float range=max(.00001,length(eyeRay));
-    vec3 sea=seaColour(sceneVector.xy,eyeRay/range,range,light);
+    vec3 ray=eyeRay/range;
+    vec3 sea=seaColour(sceneVector.xy,ray,range,light);
+    if (glyph>.99 && range>.55*limb.w) {
+      float d=oceanEdge().z;
+      if (d>-.95) sea=mix(sea,skyColour(ray),skyWeight(d));
+    }
     surface=mix(surface,sea,smoothstep(.35,.95,glyph));
   }
   return surface;
@@ -284,7 +302,8 @@ precision highp sampler2D;
 uniform sampler2D basemap, outerBasemap;
 uniform vec4 outerUV;
 uniform bool flightPhoto, detailedFlight, toneSea;
-uniform vec4 camera, landscape;
+uniform vec4 camera, landscape, limb;
+uniform vec2 lens;
 uniform vec3 sun;
 uniform float eyeHeightKm, shadowAmount, pixelAngle;
 varying vec3 sceneVector, eyeRay;
@@ -576,7 +595,15 @@ vec4 blendPhoto(vec4 current,sampler2D prior,vec2 coord,vec4 transform,float t) 
 }
 void main() {
   if (kind == 16.) {
-    gl_FragColor=vec4(skyColour(normalize(sceneVector)),1.);
+    vec3 ray=normalize(sceneVector);
+    vec3 sky=skyColour(ray);
+    // Cover the other half of the silhouette, beyond the last water
+    // triangle. Nearby terrain is drawn afterwards with its own depth.
+    if (toneSea && limb.w>0.) {
+      float d=oceanEdge().z;
+      if (abs(d)<1.) sky=mix(seaColour(vec2(0.),ray,limb.w,1.),sky,skyWeight(d));
+    }
+    gl_FragColor=vec4(sky,1.);
     return;
   }
   if (kind == 12.) {
@@ -606,6 +633,25 @@ void main() {
       float isolated=smoothstep(spread+.035,spread+.13,abs(c.a-mean.a));
       c=mix(c,mean,max(.68*flatness*(1.-smoothstep(.025,.11,abs(c.a-mean.a))),.56*isolated));
     }
+    // The cloud buffer can be coarser than the display. At an open-water
+    // horizon sample each side separately, then blend the premultiplied
+    // cloud colours at display resolution. Leave land silhouettes alone.
+    if (toneSea && limb.w>0.) {
+      vec3 edge=oceanEdge();
+      float d=edge.z*(pixelAngle*lens.y)/(2.*cloudPixel.y);
+      if (abs(d)<1.75) {
+        vec2 stepUV=edge.xy*cloudPixel;
+        vec2 below=p-stepUV*(1.75+d),above=p+stepUV*(1.75-d);
+        if (texture2D(outerBasemap,below).b>.99 && texture2D(outerBasemap,above).a<.5) {
+          vec4 hit=texture2D(outerBasemap,p);
+          if (hit.a<.5 || hit.b>.99) {
+            vec4 water=texture2D(basemap,below),sky=texture2D(basemap,above);
+            vec4 resolved=mix(water,sky,skyWeight(edge.z));
+            c=mix(resolved,c,smoothstep(1.,1.75,abs(d)));
+          }
+        }
+      }
+    }
     gl_FragColor=c;
     return;
   }
@@ -620,7 +666,8 @@ void main() {
   if (all(lessThan(abs(localPoint-innerCenter),innerExtent))) discard;
   if (kind == 11.) {
     float z=clamp(log2(1.+1./gl_FragCoord.w)/16.,0.,.99999)*255.;
-    gl_FragColor=vec4(floor(z)/255.,fract(z),0.,1.);
+    // Blue is unused by cloud integration. Keep the water mask with depth.
+    gl_FragColor=vec4(floor(z)/255.,fract(z),glyph,1.);
     return;
   }
   vec3 pigment=ink;
@@ -906,7 +953,7 @@ function createRenderer(gl,notify) {
       gl.disableVertexAttribArray(index);
     }
   }
-  const uniforms = Object.fromEntries(['landscape','shadowAmount','pixelAngle','eyeHeightKm','terrainRemaining','detailedFlight','toneSea','photoMix','previousUV','previousOuterUV',
+  const uniforms = Object.fromEntries(['landscape','limb','shadowAmount','pixelAngle','eyeHeightKm','terrainRemaining','detailedFlight','toneSea','photoMix','previousUV','previousOuterUV',
     'camera','originDelta','radiansPerKm','meridian','innerCenter','innerExtent','clip','lens','kind','clock','tipColors','pixels','alpha','extent','basemap','outerBasemap','outerUV','flightPhoto','sun','solarLight','focusHeight','worldUV','bakeBox','bakeHeight','sunWorld','gradients','cloudAmount','overviewForm','overviewOptics','cloudWeather','overviewMotifs','layerUV','amountUV','formUV','profileSize','cloudPixel']
     .map(k => [k,gl.getUniformLocation(program,k)]));
   let directionsTexture,previousTips;
@@ -1354,6 +1401,15 @@ function createRenderer(gl,notify) {
     if (detailed) {
       const eyeHeight=view.distance ? cameraPosition(view).altitude : view.focusHeight;
       gl.uniform1f(uniforms.eyeHeightKm,eyeHeight*.001);
+      if (fade) {
+        // In camera coordinates the eye lies directly behind the focus.
+        // Use the same vertical exaggeration and radius as project().
+        const h=Math.max(0,eyeHeight*view.exaggeration*.001);
+        const r=earthRadius+h,focus=earthRadius+view.focusHeight*view.exaggeration*.001;
+        const tangent=Math.sqrt(h*(2*earthRadius+h));
+        gl.uniform4f(uniforms.limb,(-focus*Math.sin(view.pitch)-view.distance)/r,
+          focus*Math.cos(view.pitch)/r,tangent/r,tangent);
+      }
       gl.disable(gl.DEPTH_TEST);
       gl.depthMask(false);
       drawScreen(16);
@@ -1482,6 +1538,10 @@ function createRenderer(gl,notify) {
       gl.disable(gl.DEPTH_TEST);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+      if (fade) {
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D,imageTarget.range);
+      }
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D,imageTarget.cloud);
       gl.uniform2f(uniforms.cloudPixel,1/imageTarget.width,1/imageTarget.height);

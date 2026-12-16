@@ -1283,7 +1283,7 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
 #volume-dialog[data-bird] #volume-canvas { cursor: crosshair; }
 #volume-dialog[data-bird="landed"] #volume-canvas { cursor: pointer; }
 #volume-bird-model {
-  position: absolute; left: 50%; top: 61%; pointer-events: none; transform: translate(-50%,-50%);
+  position: absolute; left: 50%; top: 50%; pointer-events: none; transform: translate(-50%,-50%);
   width: min(310px,56%,42dvh); height: auto; max-height: 54%; object-fit: contain;
 }
 #volume-dialog[data-bird] .volume-site {
