@@ -1379,7 +1379,18 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const {h,v}=screenRay(clientX,clientY);
     return groundIntersection(view,h,v,elevation);
   }
-  function startGrab(id,x,y) {
+  function startGrab(e,x,y) {
+    const id=e.pointerId;
+    if (phone.matches && e.pointerType==='touch') {
+      // Use one scale for the entire swipe, even across the horizon. Estimate
+      // the visible ground span, limiting the slant range at shallow angles.
+      const height=eyeHeight();
+      const tilt=Math.max(.5,Math.abs(Math.sin(view.pitch)));
+      const depth=view.distance+height*view.exaggeration/(1000*tilt);
+      const minimum=view.mode==='eye' ? Math.max(view.radius,flightKm(height)) : view.radius;
+      const span=clamp(2*depth/view.lens,minimum,8*view.radius);
+      return {id,phoneScale:1.5*span/Math.max(1,canvas.clientHeight)};
+    }
     const point=groundPoint(x,y,renderedHeight);
     const height=point ? renderedHeight(point) : NaN;
     return {id,point:Number.isFinite(height) ? point : null,height};
@@ -2495,7 +2506,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (bird) { steerBird(e); return; }
     canvas.focus(); canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId,[e.clientX,e.clientY]);
-    grab=pointers.size===1 && !e.shiftKey ? startGrab(e.pointerId,e.clientX,e.clientY) : null;
+    grab=pointers.size===1 && !e.shiftKey ? startGrab(e,e.clientX,e.clientY) : null;
     mouseClick=!!grab && e.pointerType==='mouse';
     if (grab && directPointer(e) && e.isPrimary) {
       grab.tap={kind:e.pointerType,time:e.timeStamp,x:e.clientX,y:e.clientY};
@@ -2510,7 +2521,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (!dx && !dy) return;
     if (grab?.tap) {
       // Finger jitter should not pan the map between the two taps.
-      if (Math.hypot(x-grab.tap.x,y-grab.tap.y)<=10) return;
+      if (Math.hypot(x-grab.tap.x,y-grab.tap.y)<=(grab.phoneScale ? 5 : 10)) return;
       grab.tap=lastMapTap=null;
     }
     pointers.set(e.pointerId,[x,y]);
@@ -2524,8 +2535,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       // Left increases compass bearing clockwise. Up increases depression.
       view.yaw+=dx*.007; view.pitch-=dy*.006;
     } else {
-      if (grab?.id!==e.pointerId) grab=startGrab(e.pointerId,...prev);
-      if (!grab.point || !dragGround(x,y,dx,dy)) {
+      if (grab?.id!==e.pointerId) grab=startGrab(e,...prev);
+      if (grab.phoneScale) {
+        move(-dx*grab.phoneScale,dy*grab.phoneScale,true);
+      } else if (!grab.point || !dragGround(x,y,dx,dy)) {
         // A ray that crosses the horizon loses its ground anchor. Keep the
         // same gesture moving using the camera-relative drag until release.
         grab.point=null;
