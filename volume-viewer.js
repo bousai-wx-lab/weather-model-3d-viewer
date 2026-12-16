@@ -2335,7 +2335,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (e.shiftKey) {
       grab=null;
       useCameraPosition();
-      view.yaw-=dx*.007; view.pitch+=dy*.006;
+      // A leftward Shift-drag increases the compass bearing (clockwise).
+      view.yaw+=dx*.007; view.pitch+=dy*.006;
     } else {
       if (grab?.id!==e.pointerId) grab=startGrab(e.pointerId,...prev);
       if (!grab.point || !dragGround(x,y,dx,dy)) {
