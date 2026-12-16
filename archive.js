@@ -53,6 +53,7 @@ const indexInputsCache = new Map();
 const indexFieldsCache = new Map();
 const upperSnowCache = new Map();
 const terrainCache = new Map();
+const terrainAboveSea = new WeakMap();
 let worker;
 let requestId = 0;
 const requests = new Map();
@@ -343,45 +344,57 @@ function unavailable(model, level, element) {
   return '必要な配信データなし（' + missing.map((field) => variable(field, level)).join('、') + '）';
 }
 
-function sourceRead(request) {
+function sourceRead(request, signal) {
+  signal?.throwIfAborted();
   if (!worker) {
-    worker = new Worker(new URL('./om-codec/worker.js?v=upper-moisture', import.meta.url), { type: 'module' });
+    worker = new Worker(new URL('./om-codec/worker.js?v=lean-ft3-1', import.meta.url), { type: 'module' });
     worker.onmessage = ({ data: { id, fields, error } }) => {
-      const pending = requests.get(id);
-      if (!pending) return;
-      clearTimeout(pending.timer);
-      requests.delete(id);
-      if (error) pending.reject(new Error(error));
-      else pending.resolve(fields);
+      requests.get(id)?.(error ? new Error(error) : null, fields);
     };
     worker.onerror = () => {
       worker.terminate();
       worker = undefined;
-      for (const { timer, reject } of requests.values()) {
-        clearTimeout(timer);
-        reject(new Error('OM decoder unavailable'));
-      }
-      requests.clear();
+      for (const finish of requests.values()) finish(new Error('OM decoder unavailable'));
     };
   }
   return new Promise((resolve, reject) => {
     const id = ++requestId;
-    const timer = setTimeout(() => {
-      requests.delete(id);
-      reject(new Error('OM request timed out'));
-    }, 45000);
-    requests.set(id, { resolve, reject, timer });
-    worker.postMessage({ id, request });
+    function finish(error, fields) {
+      if (!requests.delete(id)) return;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+      if (error) reject(error);
+      else resolve(fields);
+    }
+    function abort() {
+      worker.postMessage({ id, cancel: true });
+      finish(signal?.reason ?? new Error('OM request timed out'));
+    }
+    const timer = setTimeout(abort, 45000);
+    requests.set(id, finish);
+    signal?.addEventListener('abort', abort, { once: true });
+    try { worker.postMessage({ id, request }); }
+    catch (error) { finish(error); }
   });
+}
+
+function gridWindow({ start, grid }) {
+  return [[start[0], start[0] + grid[5]], [start[1], start[1] + grid[4]]];
+}
+
+function readSpatial(model, names, end, ranges, signal) {
+  const { spec, meta } = model.archive;
+  return sourceRead({ ...gridRequest(spec, model.run, [end], ranges ?? gridWindow(spec)),
+    names, path: meta.path + '/' + validPath(end),
+    whole: spec.name.startsWith('jma_msm'), mode: 'spatial' }, signal);
 }
 
 function readSource(model, names, ends, runBased, ranges, precipitationSeries = false) {
   const { source, spec, meta } = model.archive;
-  const common = gridRequest(spec, model.run, ends, ranges);
   if (!runBased && source === 'data_spatial' && !spec.regional) {
-    return sourceRead({ ...common, names, path: meta.path + '/' + validPath(ends[0]),
-      whole: spec.name.startsWith('jma_msm'), mode: 'spatial' });
+    return readSpatial(model, names, ends[0], ranges);
   }
+  const common = gridRequest(spec, model.run, ends, ranges);
   const folder = 'data_run/' + spec.name + '/' + runPath(model.run);
   return Promise.all(names.map((name) => sourceRead({
     ...common, names: [name], path: spec.regional ? meta.files[name] : folder + '/' + name + '.om',
@@ -427,8 +440,7 @@ async function pressureOnGfsSurface(run, source, ranges, ends, series) {
 
 async function sourceGrid(key, model, names, ends, series = false, ranges, useTimeSeries = series) {
   const { spec, source } = model.archive;
-  const { start, grid } = spec;
-  const window = ranges ?? [[start[0], start[0] + grid[5]], [start[1], start[1] + grid[4]]];
+  const window = ranges ?? gridWindow(spec);
   const humidity = spec.octahedral && names.includes('relative_humidity_2m');
   const msl = spec.name === 'ncep_gfs013' && names.includes('pressure_msl');
   const omega = key === 'gfs' && spec.levels
@@ -481,11 +493,16 @@ function weatherTimes(key, model, end) {
   return sourceBracket(meta.times, end, expanded ? 6 : spec.interval, interpolatesUpper(key) && Boolean(spec.levels));
 }
 
-async function weatherGrid(key, model, names, end) {
+async function weatherGrid(key, model, names, end, signal) {
   const times = weatherTimes(key, model, end);
   if (!times.length) return null;
   const { meta } = model.archive;
   if (!names.length) return {};
+  // A cancellable FT3 selection owns its work. Only complete frames are
+  // shared, so a rapid re-selection never inherits an aborted promise.
+  if (signal && key === 'msm' && model.archive.source === 'data_spatial' && times.length === 1) {
+    return readSpatial(model, names, end, undefined, signal);
+  }
   const read = (time) => cached(timedGridCache, 12, [meta.path, time, ...names].join('/'), () =>
     readAirGrid(key, model, names, time));
   if (times.length === 1) return read(times[0]);
@@ -543,11 +560,12 @@ export async function upperMoistureFrame(key, model, level, element, end) {
   return { ...await mapFrame(key, 'upper', model.run, level, element, end), grid };
 }
 
-export async function weatherCloudFrame(key, run, end) {
+export async function weatherCloudFrame(key, run, end, signal) {
   const { surface } = await getMapRun(key, run);
+  signal?.throwIfAborted();
   if (!surface) return {};
   const fields = WEATHER_CLOUD_FIELDS.filter((field) => surface.archive.meta.variables.has(SURFACE[field][0]));
-  const raw = await weatherGrid(key, surface, fields.map((field) => SURFACE[field][0]), end);
+  const raw = await weatherGrid(key, surface, fields.map((field) => SURFACE[field][0]), end, signal);
   return raw ? Object.fromEntries(fields.map((field) => [field, quantize(raw[SURFACE[field][0]], SURFACE[field])])) : {};
 }
 
@@ -1005,19 +1023,24 @@ function terrainElevation(key, grid) {
   });
 }
 
-function calculateSnowFields(input) {
+function calculateSnowFields(input, signal) {
+  signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./upper-snow.js?v=surface-icing', import.meta.url), { type: 'module' });
     function finish(callback, result) {
       clearTimeout(timeout);
+      signal?.removeEventListener('abort', abort);
       worker.terminate();
       callback(result);
     }
+    const abort = () => finish(reject, signal.reason);
     const fail = () => finish(reject, new Error('降雪（上空考慮）と降水相を計算できませんでした。'));
     const timeout = setTimeout(fail, 15000);
+    signal?.addEventListener('abort', abort, { once: true });
     worker.onmessage = ({ data }) => finish(resolve, data);
     worker.onerror = worker.onmessageerror = fail;
-    worker.postMessage(input);
+    try { worker.postMessage(input); }
+    catch (error) { finish(reject, error); }
   });
 }
 
@@ -1032,6 +1055,14 @@ function precipitationGrid(key, surface, end) {
 function snowLevels(upper) {
   return analysisLevels(upper.archive.spec)
     .filter((p) => snowInputNames(p).every((name) => upper.archive.meta.variables.has(name)));
+}
+
+async function classifySnow(grid, upperGrid, levels, ground, air, elevation, signal) {
+  const rain = quantize(ground.precipitation, SURFACE.rain);
+  const fields = await calculateSnowFields({ grid, upperGrid, air, levels, elevation,
+    heightFactor: UPPER.height[4], rain,
+    temperature: ground.temperature_2m ? quantize(ground.temperature_2m, SURFACE.temperature) : null }, signal);
+  return { ...fields, rain, grid };
 }
 
 export function upperSnowFrame(key, run, end) {
@@ -1049,11 +1080,7 @@ export function upperSnowFrame(key, run, end) {
       weatherGrid(key, upper, levels.flatMap(snowInputNames), end),
       terrainElevation(key, surface.grid),
     ]);
-    const rain = quantize(ground.precipitation, SURFACE.rain);
-    const fields = await calculateSnowFields({ grid: surface.grid, upperGrid: upper.grid, air, levels, elevation,
-      heightFactor: UPPER.height[4], rain,
-      temperature: ground.temperature_2m ? quantize(ground.temperature_2m, SURFACE.temperature) : null });
-    return { ...fields, rain, grid: surface.grid };
+    return classifySnow(surface.grid, upper.grid, levels, ground, air, elevation);
   });
 }
 
@@ -1206,13 +1233,16 @@ export async function crossSectionFields(key, run, end, signal, { fullColumn = f
     groundNames.push(SURFACE.rain[0]);
   }
   const [ground, { elevation }, air] = await Promise.all([
-    weatherGrid(key, surface, groundNames, end),
+    weatherGrid(key, surface, groundNames, end, signal),
     modelTerrain(key, surface.archive.spec),
-    weatherGrid(key, upper, airNames, end),
+    weatherGrid(key, upper, airNames, end, signal),
   ]);
   signal.throwIfAborted();
   // Open-Meteo marks sea cells with -999 in its model elevation grids.
-  const terrain = fullColumn ? elevation.map(height => height <= -999 ? 0 : height) : elevation;
+  if (fullColumn && !terrainAboveSea.has(elevation)) {
+    terrainAboveSea.set(elevation, elevation.map(height => height <= -999 ? 0 : height));
+  }
+  const terrain = fullColumn ? terrainAboveSea.get(elevation) : elevation;
   return { surfaceGrid: surface.grid, upperGrid: upper.grid, levels, elevation: terrain, ground, air,
     heightFactor: UPPER.height[4], rainHours: amountHours(surface, end, key), interpolated: times.length > 1 };
 }
@@ -1307,8 +1337,19 @@ function requireFT3(run, end) {
   }
 }
 
+// Keep only the two most recently selected forecasts. Each view adds its
+// own mutable cloud / precipitation / wind state to a fresh wrapper.
+const ft3Frames = new Map();
+
 export async function loadMSMFT3(run, end, signal) {
   requireFT3(run, end);
+  signal.throwIfAborted();
+  const previous = ft3Frames.get(run);
+  if (previous) {
+    ft3Frames.delete(run);
+    ft3Frames.set(run, previous);
+    return { ...previous, run, end };
+  }
   const { surface, upper } = await getMapRun('msm', run);
   signal.throwIfAborted();
   if (!completeFT3(run, surface?.archive.meta, upper?.archive.meta)) {
@@ -1320,16 +1361,28 @@ export async function loadMSMFT3(run, end, signal) {
       !requiredGround.filter(name => !name.startsWith('cloud_cover')).every(name => fits(fields.ground[name], fields.surfaceGrid))) {
     throw new Error('FT3の格子または要素が不足しています。');
   }
-  return fields;
+  signal.throwIfAborted();
+  ft3Frames.set(run, fields);
+  if (ft3Frames.size > 2) ft3Frames.delete(ft3Frames.keys().next().value);
+  return { ...fields, run, end };
 }
 
-export function msmFT3Phase(run, end) {
+export async function msmFT3Phase(run, end, fields, signal) {
   requireFT3(run, end);
-  return upperSnowFrame('msm', run, end);
+  signal.throwIfAborted();
+  if (fields.run !== run || fields.end !== end) throw new Error('降水相の初期値・予報時刻が一致しません。');
+  const { surfaceGrid, upperGrid, ground } = fields;
+  // Snow classification uses actual terrain, not the model surface.
+  const elevation = await terrainElevation('msm', surfaceGrid);
+  signal.throwIfAborted();
+  const air = Object.fromEntries(MSM_LEVELS.flatMap(snowInputNames).map(name => [name, fields.air[name]]));
+  return classifySnow(surfaceGrid, upperGrid, MSM_LEVELS, ground, air, elevation, signal);
 }
 
-export async function msmFT3Clouds(run, end, grid) {
+export async function msmFT3Clouds(run, end, grid, signal) {
   requireFT3(run, end);
-  const layers = await weatherCloudFrame('msm', run, end);
+  signal.throwIfAborted();
+  const layers = await weatherCloudFrame('msm', run, end, signal);
+  signal.throwIfAborted();
   return { layers, total: layers.cloud_total, totalGrid: grid };
 }

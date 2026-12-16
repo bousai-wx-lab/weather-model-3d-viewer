@@ -1,10 +1,10 @@
-import { cloudSpace, cloudSpaceGLSL } from './volume-cloud-space.js?v=cloud-profiles-v22';
+import { cloudSpace, cloudSpaceGLSL, opticalLayers } from './volume-cloud-space.js?v=lean-ft3-1';
 import { cloudProjection, coverGLSL } from './volume-reprojection.js?v=flight-scenery-1';
 import { cloudScheduler } from './volume-gpu.js?v=flight-smooth-1';
-import { gradientDirections } from './volume-clouds.js?v=flight-smooth-1';
+import { gradientDirections } from './volume-clouds.js?v=lean-ft3-1';
 import { camera } from './volume-ground-cpu.js?v=cloud-steady-v15';
-import { horizontalThreshold, windStride } from './volume-wind-colors.js?v=wind-vertical-v29';
-import { atHeight, cameraPosition, clamp, earthRadius, freezingPolygon, KM_LAT, kmLongitude, rainSource, windNode, windStep } from './volume-data.js?v=flight-quality-1';
+import { horizontalThreshold, windDrawStride, windStride } from './volume-wind-colors.js?v=lean-ft3-1';
+import { atHeight, cameraPosition, clamp, earthRadius, freezingPolygon, KM_LAT, kmLongitude, rainSource, windNode, windStep } from './volume-data.js?v=lean-ft3-1';
 
 const stationNear=120, stationFar=1400, stationShrink=.40;
 
@@ -818,30 +818,6 @@ export function volumeGraphics(input,notify,onLost,onFailure) {
   return null;
 }
 
-// Integrate the same 64 nonlinear height bins used by the cloud volume.
-// Four height ranges let a high deck cast a longer shadow than low stratus.
-// This compact texture is built once per forecast, never per camera frame.
-function opticalLayers({volume,styleGrid}) {
-  const width=styleGrid[4],height=styleGrid[5];
-  const depth=new Float32Array(width*height*4);
-  const level=t=>-.5+24.5*(.28*t+.72*t*t);
-  for (let k=0;k<64;k++) {
-    const h=level((k+.5)/64);
-    const channel=h<2.5 ? 0 : h<5.3 ? 1 : h<9 ? 2 : 3;
-    const dz=level((k+1)/64)-level(k/64);
-    const scale=3*dz/(255*255);
-    for (let y=0;y<height;y++) {
-      let src=4*((y+(k>>3)*height)*8+(k%8))*width;
-      let dst=4*y*width+channel;
-      for (let x=0;x<width;x++,src+=4,dst+=4) {
-        const value=volume[src];
-        depth[dst]+=scale*value*value;
-      }
-    }
-  }
-  return Uint8Array.from(depth,tau=>Math.round(255*(1-Math.exp(-.72*tau))));
-}
-
 function createRenderer(gl,notify) {
   const canvas=gl.canvas;
   function link() {
@@ -945,12 +921,12 @@ function createRenderer(gl,notify) {
     gl.uniform1f(uniforms.alpha,opacity);
     gl.uniform2f(pixelSize,2.8/width,2.8/height);
     gl.bindBuffer(gl.ARRAY_BUFFER,batch.buffer);
-    const offsets=[0,3,6,10,windStride,windStride+3];
-    const sizes=[3,3,4,1,3,4];
+    const offsets=[0,3,6,7,windDrawStride,windDrawStride+3];
+    const sizes=[3,3,1,1,3,4];
     for (let i=0;i<offsets.length;i++) {
       const index=ribbonAttrs[i];
       gl.enableVertexAttribArray(index);
-      gl.vertexAttribPointer(index,sizes[i],gl.FLOAT,false,windStride*8,offsets[i]*4);
+      gl.vertexAttribPointer(index,sizes[i],gl.FLOAT,false,windDrawStride*8,offsets[i]*4);
       divisor(index,1);
     }
     gl.bindBuffer(gl.ARRAY_BUFFER,corners);
@@ -997,7 +973,7 @@ function createRenderer(gl,notify) {
     }
     if (!uploading) return false;
     const {grid,styleGrid}=overview;
-    const space=overview.space ?? cloudSpace(overview);
+    const space=overview.space ??= cloudSpace(overview);
     const atlas=[0,0,0,0,styleGrid[4]*8,styleGrid[5]*8];
     gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
     const images=[
@@ -1028,6 +1004,13 @@ function createRenderer(gl,notify) {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);
     gl.activeTexture(gl.TEXTURE0);
     if (uploading) return true;
+    // The seven textures now own all the pixels for this forecast. Preserve
+    // the small shadow grid for later sunlight changes, including night to day.
+    // A lost context rebuilds from the native inputs, never from a partial upload.
+    overview.shadow ??= opticalLayers(overview);
+    overview.volume=overview.shape=overview.bounds=overview.weather=null;
+    overview.space=overview.detail=overview.guide=null;
+    overview.amount=overview.cuts=overview.cirrus=overview.streets=overview.motifs=null;
     const [west,south,dx,dy,nx,ny]=styleGrid;
     gl.uniform4f(uniforms.worldUV,(west-.5*dx-135)*91,(south-.5*dy-36)*KM_LAT,dx*nx*91,dy*ny*KM_LAT);
     gl.uniform2f(uniforms.profileSize,styleGrid[4],styleGrid[5]);
@@ -1044,7 +1027,7 @@ function createRenderer(gl,notify) {
     if (!shadowTexture) {
       shadowTexture=gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D,shadowTexture);
-      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,styleGrid[4],styleGrid[5],0,gl.RGBA,gl.UNSIGNED_BYTE,opticalLayers(overview));
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,styleGrid[4],styleGrid[5],0,gl.RGBA,gl.UNSIGNED_BYTE,overview.shadow);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
@@ -1264,7 +1247,7 @@ function createRenderer(gl,notify) {
     const batch=buffers.get(name) ?? spareBuffers.get(name) ?? {buffer:gl.createBuffer()};
     spareBuffers.delete(name);
     batch.mode=gl[mode];
-    batch.stride=dynamic ? windStride : 11;
+    batch.stride=layer==='wind' ? windDrawStride : 11;
     batch.count=indices ? indices.length : data.length/batch.stride;
     if (indices) {
       batch.indices ??=gl.createBuffer();
@@ -1396,9 +1379,12 @@ function createRenderer(gl,notify) {
       if (!batch?.count || !alpha) return;
       if (kind===1 && instanced) return drawRibbons(batch,alpha,canvas.clientWidth,canvas.clientHeight);
       gl.bindBuffer(gl.ARRAY_BUFFER,batch.buffer);
-      [3,3,4,1].forEach((size,i) => {
+      // The non-instanced WebGL 1 path uses the same compact trail layout.
+      const sizes=kind===1 ? [3,3,1,1] : [3,3,4,1];
+      const offsets=[0,12,24,(batch.stride-1)*4];
+      sizes.forEach((size,i) => {
         gl.enableVertexAttribArray(attrs[i]);
-        gl.vertexAttribPointer(attrs[i],size,gl.FLOAT,false,batch.stride*4,[0,12,24,40][i]);
+        gl.vertexAttribPointer(attrs[i],size,gl.FLOAT,false,batch.stride*4,offsets[i]);
       });
       gl.uniform1f(uniforms.kind,kind);
       gl.uniform1f(uniforms.alpha,alpha);
@@ -1795,7 +1781,7 @@ function windDiscShare(r) {
 // A short Hermite arc through two consecutive samples of a single tracer.
 // Tangents use model seconds (negative towards the tail), km horizontally
 // and metres vertically. Exaggeration only affects the subdivision decision.
-function windArc(grid,layer,a,b,evolve,scale,view) {
+function windArc(grid,layer,a,b,scale,view) {
   const dt=b.time-a.time;
   if (!(dt<0) || (a.u===b.u && a.v===b.v && a.w===b.w)) return null;
   const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
@@ -1832,7 +1818,7 @@ function windArc(grid,layer,a,b,evolve,scale,view) {
     const t=j/n, u=1-t, h=t*t*(3-2*t), left=sa*u*u*t, right=sb*u*t*t;
     const x=a.x+dx*h+ax*left-bx*right, y=a.y+dy*h+ay*left-by*right;
     const z=a.z+dz*h+az*left-bz*right;
-    const sample=windNode(grid,layer,x,y,z,a.time+t*dt,evolve);
+    const sample=windNode(grid,layer,x,y,z,a.time+t*dt);
     if (!sample) return false;
     arc[j*3]=x; arc[j*3+1]=y; arc[j*3+2]=sample.z;
   }
@@ -1843,7 +1829,6 @@ function windArc(grid,layer,a,b,evolve,scale,view) {
 // behind a tip expire individually. The tip has no lifetime or wrap phase.
 export function windGeometry(grid, style, levels, view, previous=null, flightPose=null, density=style.density) {
   const compare=Array.isArray(style.scope);
-  const evolve=!!(style.evolve && grid.duration && !compare);
   const immersed=!compare && view.mode==='eye';
   const strata=compare ? style.scope : ['10m',...levels];
   if (immersed) strata.push('eye');
@@ -1857,7 +1842,7 @@ export function windGeometry(grid, style, levels, view, previous=null, flightPos
   // One model clock for all heights, including when a particle crosses
   // into another layer. Only the scale of the view changes playback speed.
   const pace=clamp(view.radius*5,1,surfaceOnly ? 4300 : 1800);
-  const carry=previous?.evolve===evolve && previous.compare===compare;
+  const carry=previous?.compare===compare;
   let time=carry ? previous.time : 0, count=0;
   let elapsed=carry ? previous.elapsed : 0;
 
@@ -1875,7 +1860,7 @@ export function windGeometry(grid, style, levels, view, previous=null, flightPos
         if (next) z+=(next.z-z)*g.rand()*.48;
       }
     }
-    const a=windNode(grid,g.layer,x,y,z,time,evolve);
+    const a=windNode(grid,g.layer,x,y,z,time);
     return a && a.speed>.01 ? a : null;
   }
 
@@ -1886,7 +1871,7 @@ export function windGeometry(grid, style, levels, view, previous=null, flightPos
     return Math.max(.6,speed)/(62+.25*speed+.87*Math.max(0,speed-70));
   }
   function trace(g,a,dt) {
-    const b=windStep(grid,g.layer,a,dt,evolve);
+    const b=windStep(grid,g.layer,a,dt);
     if (b) b.trail=a.trail+(b.time-a.time)*trailRate((a.speed+b.speed)*.5);
     return b;
   }
@@ -2117,7 +2102,7 @@ export function windGeometry(grid, style, levels, view, previous=null, flightPos
     if (a.arcFrame!==frame || a.arcEnd!==b.time) {
       a.arcFrame=frame;
       a.arcEnd=b.time;
-      a.arc=windArc(grid,g.layer,a,b,evolve,scale,view);
+      a.arc=windArc(grid,g.layer,a,b,scale,view);
     }
     return a.arc;
   }
@@ -2238,7 +2223,7 @@ export function windGeometry(grid, style, levels, view, previous=null, flightPos
     }
     // A ground-level camera tilted skyward sees a much larger footprint.
     // Ease the entire steady field together, never by particle or level.
-    const skyPace=immersed && !evolve && pose
+    const skyPace=immersed && pose
       ? 11*view.exaggeration/view.lens*smoothWind(.24-1.4*Math.sin(pose.pitch)) : 0;
     time+=Math.max(pace,skyPace)*delta;
     elapsed+=delta;
@@ -2255,7 +2240,7 @@ export function windGeometry(grid, style, levels, view, previous=null, flightPos
   if (immersed && flightPose && style.lineSpeed && !view.still)
     flightClip(flightPose,view.aspect);
   for (const g of groups.values()) for (const p of g.particles) advance(g,p);
-  return {grid,groups,evolve,compare,seeded,step,get clipped(){return !!visible},get time(){return time},get elapsed(){return elapsed},
+  return {grid,groups,compare,seeded,step,get clipped(){return !!visible},get time(){return time},get elapsed(){return elapsed},
     get lines(){return lines.subarray(0,l)}, get motion(){return motion.subarray(0,m)}};
 }
 

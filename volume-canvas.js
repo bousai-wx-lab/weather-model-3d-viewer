@@ -1,6 +1,6 @@
 // Software rendering uses one camera and one resolution for every pose.
-import { clamp } from './volume-data.js?v=camera-height';
-import { drawCanvasWeather } from './volume-render.js?v=mobile-light-1';
+import { clamp } from './volume-data.js?v=lean-ft3-1';
+import { drawCanvasWeather } from './volume-render.js?v=lean-ft3-1';
 import { camera, paintMesh } from './volume-ground-cpu.js?v=cloud-steady-v15';
 import { paintClouds } from './volume-cloud-cpu.js?v=cloud-profiles-v22';
 

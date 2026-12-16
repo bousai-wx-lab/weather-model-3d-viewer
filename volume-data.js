@@ -136,28 +136,13 @@ export function volumeGrid(fields, lon, lat, radius, ny=33) {
     const cell=cellIndex(fields.surfaceGrid,point)?.index;
     return fields.ground.precipitation?.[cell]>0 ? columnAt(fields,point,cell) : null;
   }
-  const now=windField(fields,lon,lat,kx);
-  const future=fields.nextWind && windField(fields.nextWind,lon,lat,kx);
+  const field=windField(fields,lon,lat,kx);
   function inside(x,y) { return Math.abs(x)<=step*(nx-1)/2 && Math.abs(y)<=radius; }
-  function wind(x,y,z,seconds=0) {
-    if (!inside(x,y)) return null;
-    if (future && seconds===fields.windSeconds) return future.wind(x,y,z);
-    const first=now.wind(x,y,z);
-    if (!future || !seconds || !first) return first;
-    const last=future.wind(x,y,z);
-    if (!last || seconds>fields.windSeconds) return null;
-    return first.map((value,i)=>value+(last[i]-value)*seconds/fields.windSeconds);
+  function wind(x,y,z) {
+    return inside(x,y) ? field.wind(x,y,z) : null;
   }
-  function layerWind(x,y,layer,seconds=0) {
-    if (!inside(x,y)) return null;
-    if (future && seconds===fields.windSeconds) return future.layerWind(x,y,layer);
-    const first=now.layerWind(x,y,layer);
-    if (!future || !seconds || !first) return first;
-    const last=future.layerWind(x,y,layer);
-    if (!last || seconds>fields.windSeconds) return null;
-    const f=seconds/fields.windSeconds;
-    return {u:first.u+(last.u-first.u)*f,v:first.v+(last.v-first.v)*f,z:first.z+(last.z-first.z)*f,
-      pressure:first.pressure+(last.pressure-first.pressure)*f};
+  function layerWind(x,y,layer) {
+    return inside(x,y) ? field.layerWind(x,y,layer) : null;
   }
   return { nx, ny, step, lon, lat, kx, column, rainColumn,
     get rows() {
@@ -169,7 +154,7 @@ export function volumeGrid(fields, lon, lat, radius, ny=33) {
     windBounds:[(fields.upperGrid[0]-lon)*kx,(fields.upperGrid[1]-lat)*KM_LAT,
       (fields.upperGrid[0]+fields.upperGrid[2]*(fields.upperGrid[4]-1)-lon)*kx,
       (fields.upperGrid[1]+fields.upperGrid[3]*(fields.upperGrid[5]-1)-lat)*KM_LAT],
-    nativeStep:now.nativeStep, duration:fields.windSeconds, wind, layerWind,
+    nativeStep:field.nativeStep, wind, layerWind,
     surfaceWind:(x,y)=>layerWind(x,y,'10m') };
 }
 
@@ -233,15 +218,14 @@ function windField(fields,lon,lat,kx) {
 
 // Keep the integration state independent of the projected trail. A node is
 // shared by the end of one step and the start of the next, even after zoom.
-export function windNode(grid,layer,x,y,z,time,evolve) {
-  const seconds=evolve ? clamp(time,0,grid.duration) : 0;
+export function windNode(grid,layer,x,y,z,time) {
   let u,v,w=0,pressure;
   if (layer) {
-    const field=grid.layerWind(x,y,layer,seconds);
+    const field=grid.layerWind(x,y,layer);
     if (!field) return null;
     ({u,v,z,pressure}=field);
   } else {
-    const field=grid.wind(x,y,z,seconds);
+    const field=grid.wind(x,y,z);
     if (!field) return null;
     [u,v,w,pressure]=field;
   }
@@ -252,18 +236,17 @@ export function windNode(grid,layer,x,y,z,time,evolve) {
 
 // Second-order midpoint step, in model seconds. Never bridge missing cells,
 // a terrain intersection or the top of the column to reconnect a trail.
-export function windStep(grid,layer,a,interval,evolve) {
-  // Upstream samples of a frozen field are spatial streamlines. Retain
-  // the cell and height limits, but don't stall in a slow current. During
-  // forecast interpolation, never step over the selected time.
-  const limit=interval>0 ? 300 : evolve && a.time>0 ? Math.min(300,a.time) : Infinity;
+export function windStep(grid,layer,a,interval) {
+  // Upstream samples are spatial streamlines. Retain the cell and height
+  // limits without stalling in a slow current.
+  const limit=interval>0 ? 300 : Infinity;
   const dt=Math.sign(interval)*Math.min(Math.abs(interval),limit,
     350*grid.nativeStep/Math.max(.01,a.speed),75/Math.max(.001,Math.abs(a.w)));
   const mid=windNode(grid,layer,a.x+a.u*dt*.0005*grid.kx/kmLongitude(grid.lat+a.y/KM_LAT),
-    a.y+a.v*dt*.0005,a.z+a.w*dt*.5,a.time+dt*.5,evolve);
+    a.y+a.v*dt*.0005,a.z+a.w*dt*.5,a.time+dt*.5);
   if (!mid) return null;
   return windNode(grid,layer,a.x+mid.u*dt*.001*grid.kx/kmLongitude(grid.lat+mid.y/KM_LAT),
-    a.y+mid.v*dt*.001,a.z+mid.w*dt,a.time+dt,evolve);
+    a.y+mid.v*dt*.001,a.z+mid.w*dt,a.time+dt);
 }
 
 // Intersect a tetrahedron with the 0 °C isotherm. The same diagonal on

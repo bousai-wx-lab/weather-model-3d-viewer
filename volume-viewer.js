@@ -3,16 +3,16 @@ import { drawAirplane } from './volume-airplane.js?v=flight-course-2';
 import { drawSkyHero } from './volume-sky-hero.js?v=flight-course-2';
 import { drawBird } from './volume-bird.js?v=flight-course-2';
 import { oceanGrid } from './volume-cloud-patterns.js?v=cloud-profiles-v22';
-import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=flight-smooth-1';
-import { canvasGraphics } from './volume-canvas.js?v=mobile-light-1';
-import { createPlaceLabels } from './volume-labels.js?v=flight-scenery-1';
+import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=lean-ft3-1';
+import { canvasGraphics } from './volume-canvas.js?v=lean-ft3-1';
+import { createPlaceLabels } from './volume-labels.js?v=lean-ft3-1';
 import { groundLineOpacity,createGroundLineOverlay,createGroundImagery,groundMap,loadElevation,pressureOverlay,createSeaMask } from './volume-ground.js?v=flight-scenery-1';
 import { camera } from './volume-ground-cpu.js?v=cloud-steady-v15';
 import { createVolumeCoast } from './volume-coast.js?v=3d-japan-coast';
 import { elementScale, gridSample } from './layers.js?v=gsm-native-times';
-import { atHeight, cameraPosition, clamp, columnAt, groundIntersection, earthRadius, KM_LAT, kmLongitude, sunDirection, volumeGrid } from './volume-data.js?v=flight-quality-1';
-import { amedasGeometry, baseImage, flightPrecipitation, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=mobile-light-1';
-import { createWindColors, horizontalThreshold, tipDefaults, windStride } from './volume-wind-colors.js?v=wind-vertical-v29';
+import { atHeight, cameraPosition, clamp, columnAt, groundIntersection, earthRadius, KM_LAT, kmLongitude, sunDirection, volumeGrid } from './volume-data.js?v=lean-ft3-1';
+import { amedasGeometry, baseImage, flightPrecipitation, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=lean-ft3-1';
+import { createWindColors, horizontalThreshold, tipDefaults, windStride } from './volume-wind-colors.js?v=lean-ft3-1';
 
 const phases = elementScale('precipitation_phase');
 const definitions = {
@@ -501,10 +501,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       ramp.style.background = scale.background;
       const compare=layers.wind.scope!=='all';
       if (data && !compare) {
-        if (layers.wind.evolve && data.nextWind) {
-          entry('風の変化 '+context.formatTime(time.value)+' → '+context.formatTime(data.windEnd)+' JST');
-          entry('次の予報時刻に達すると、その時刻の風で流れ続けます。');
-        } else entry('選択時刻の風に沿って粒が移動します。視点に合わせて全層を同じ時間倍率で動かします。');
+        entry('選択時刻の風に沿って粒が移動します。視点に合わせて全層を同じ時間倍率で動かします。');
       }
       if (get('wind-color-mode').value==='vertical') entry('鉛直風速は負が下降、正が上昇です。水平風だけの面は灰色です。');
       if (compare) {
@@ -568,23 +565,31 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (!layers.rain.on || !fields?.ground.precipitation || fields.groundPhaseStatus) return;
     fields.groundPhaseStatus='loading';
     try {
-      const { precipitation_phase }=await loadGroundPhase(context.key,context.run,time.value);
+      const { precipitation_phase }=await loadGroundPhase(context.key,context.run,time.value,fields,controller.signal);
       fields.groundPhase=precipitation_phase;
     } catch { /* No freezing-rain colour without the ground classification. */ }
     if (fields!==data || !dialog.open) return;
     fields.groundPhaseStatus=fields.groundPhase ? 'ready' : 'unavailable';
     buildLayer('rain'); legend(); refresh();
   }
+  // Sea cells depend only on the coastline and the native MSM grid.
+  let oceanMask;
+  function oceanCells(coast,grid) {
+    if (!oceanMask || oceanMask.coast!==coast || !grid.every((v,i)=>v===oceanMask.grid[i])) {
+      oceanMask={coast,grid:grid.slice(),cells:oceanGrid(coast,grid)};
+    }
+    return oceanMask.cells;
+  }
   // Keep cloud diagnosis and voxel packing off the input/render thread.
   // Give up the worker and its copies immediately on a time change or close.
   async function prepareOverview(fields,cover,total,totalGrid) {
     const {signal}=controller,model=context.key;
     const {surfaceGrid,upperGrid,levels,elevation,ground,heightFactor,rainHours}=fields;
-    const ocean=oceanGrid(context.geometry.coast,surfaceGrid);
+    const ocean=oceanCells(context.geometry.coast,surfaceGrid);
     if (typeof Worker==='function') {
       let worker,stop;
       try {
-        worker=new Worker(new URL('./volume-cloud-worker.js?v=flight-smooth-1',import.meta.url),{type:'module'});
+        worker=new Worker(new URL('./volume-cloud-worker.js?v=lean-ft3-1',import.meta.url),{type:'module'});
         let finished=false;
         const result=new Promise(resolve=>{
           stop=()=>{ finished=true; resolve(null); };
@@ -604,7 +609,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
         }
         if (!finished) worker.postMessage({prepare:{
           fields:{surfaceGrid,upperGrid,levels,elevation,ground,heightFactor,rainHours},
-          model,cover,total,totalGrid,ocean
+          model,cover,total,totalGrid,ocean,software:!!graphics.software
         }});
         const reply=await result;
         if (reply && !reply.failed) return reply.overview;
@@ -623,8 +628,13 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (!layers.clouds.on || !fields || fields.cloudStatus) return;
     fields.cloudStatus='loading'; legend();
     try {
-      const {layers:raw,total,totalGrid}=await context.loadClouds(time.value,fields.surfaceGrid);
-      if (data!==fields || !dialog.open) return;
+      const {signal}=controller;
+      // Retain the small native cloud-cover grids for software recovery,
+      // even if the full resolution textures have already left JS memory.
+      const inputs=fields.cloudInputs ?? await context.loadClouds(time.value,fields.surfaceGrid,signal);
+      if (signal.aborted || data!==fields || !dialog.open) return;
+      fields.cloudInputs=inputs;
+      const {layers:raw,total,totalGrid}=inputs;
       const cover={};
       fields.missingCover=[];
       for (const [i,key] of coverKeys.entries()) {
@@ -633,8 +643,9 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
           cover[key]=Float32Array.from(values,v=>v>=0 && v<=100 ? v : NaN);
         } else fields.missingCover.push(['下層','中層','上層'][i]);
       }
-      fields.overview=await prepareOverview(fields,cover,total,totalGrid);
-      if (data!==fields || !dialog.open) return;
+      const overview=await prepareOverview(fields,cover,total,totalGrid);
+      if (signal.aborted || data!==fields || !dialog.open) return;
+      fields.overview=overview;
       if (!fields.overview && !Object.keys(cover).length) throw new Error('missing cover');
       fields.cloudStatus='ready';
       buildLayer('clouds'); readout();
@@ -698,7 +709,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   }
   function paintWind() {
     if (!flow) return;
-    const vertices=windColors.colorLines(flow.lines);
+    const vertices=windColors.colorLines(flow.lines,!graphics.software);
     graphics.upload('wind',vertices,modes.wind);
     if (layers.wind.verticalFlow) graphics.upload('windMotion',flow.motion,'POINTS');
   }
@@ -758,8 +769,6 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const selected=availableWindLayers.filter(layer=>selectedWindLayers.has(layer));
     layers.wind.scope=all ? 'all' : selected;
     get('wind-levels').hidden=all;
-    get('wind-evolve-control').hidden=!all || !data?.nextWind;
-    layers.wind.evolve=all && get('wind-evolve').checked;
     get('scope-value').textContent=all ? '全層'
       : selected.length===1 ? windLayerName(selected[0])
       : selected.length ? selected.length+'層を選択' : '未選択';
@@ -2685,6 +2694,17 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   function startWebGL(retried=false) {
     return volumeGraphics(canvas,showCloudProgress,contextLost,reason=>explainFailure(reason,retried));
   }
+  function resumeSoftware() {
+    if (!data) return;
+    // After a completed GPU upload only the cloud metadata remains.
+    // Recreate the identical 64-bin profiles from this forecast on loss.
+    if (data.overview && !data.overview.volume) {
+      data.overview=null;
+      data.cloudStatus=undefined;
+      void prepareClouds();
+    }
+    rebuild();
+  }
   function contextLost(surface) {
     if (graphics?.canvas!==surface) return;
     graphics=null;
@@ -2693,7 +2713,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     graphics=canvasGraphics(canvas);
     explainFailure('lost');
     modelLabel();
-    if (data) rebuild();
+    resumeSoftware();
   }
   // Check once on startup or manual retry, never in the animation loop.
   // The previous CPU image stays on top until the first WebGL frame succeeds.
@@ -2708,7 +2728,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       candidate.dispose();
       graphics=previous ?? canvasGraphics(canvas);
       explainFailure('draw',Boolean(previous));
-      rebuild();
+      resumeSoftware();
       return;
     }
     if (previous) {
@@ -2730,8 +2750,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     birdButton.disabled=true;
     if (bird) toggleBird(false,true);
     controller?.abort(); stopGround(); clockStart=Date.now(); updateSun();
-    const { end: start, run, nextWind }=context;
-    const hour=3600000;
+    const { end: start, run }=context;
     const request=new AbortController();
     controller=request;
     data=grid=null;
@@ -2755,14 +2774,6 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       birdButton.disabled=false;
       message('');
       modelLabel();
-      if (nextWind && Date.parse(nextWind.end)-Date.parse(start)===3*hour) {
-        load(context.key,nextWind.run,nextWind.end,request.signal).then(later=>{
-          if (request.signal.aborted) return;
-          Object.assign(fields,{nextWind:later,windEnd:nextWind.end,windSeconds:3*hour/1000});
-          updateWindScope();
-          if (layers.wind.evolve) { buildLayer('wind'); legend(); refresh(); }
-        }).catch(()=>{});
-      }
     } catch (error) {
       if (!request.signal.aborted) message(error.message || 'この時刻の3Dデータを取得できません。');
     }

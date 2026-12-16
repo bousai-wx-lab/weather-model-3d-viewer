@@ -8,6 +8,8 @@ const objectPath = /^(?:data_(?:run|spatial)\/(?:jma_(?:msm(?:_upper_level)?|gsm
 const regionalPath = /^ifs-\d{10}-[a-z_]+_\d{1,4}hPa\.om$/;
 const blockSize = 65536;
 const wholeFiles = new Map();
+const downloads = new Map();
+const active = new Map();
 const blocks = new Map();
 const lengths = new Map();
 const regionalLimit = 12000000;
@@ -24,13 +26,56 @@ function cached(cache, limit, key, load) {
 async function fetchObject(path, options) {
   const url = regionalPath.test(path) ? new URL('../data/' + path, import.meta.url) : origin + '/' + path;
   const response = await fetch(url, {
-    ...options, credentials: 'omit', signal: AbortSignal.timeout(20000),
+    ...options, credentials: 'omit', signal: options?.signal ?? AbortSignal.timeout(20000),
   });
   if (!response.ok) throw new Error('HTTP ' + response.status);
   return response;
 }
 
-function backend(path, whole) {
+async function fetchWhole(path, controller) {
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const response = await fetchObject(path, { signal: controller.signal });
+    const length = Number(response.headers.get('content-length'));
+    if (length < 20 || length > 12000000) throw new Error('Unexpected OM file size');
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.length !== length) throw new Error('Incomplete OM file');
+    return bytes;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Surface weather and cloud reads can share a download. Only the last
+// departing reader may cancel it, and a new reader must never join it then.
+async function wholeFile(path, signal) {
+  signal.throwIfAborted();
+  let entry = downloads.get(path);
+  if (!entry) {
+    const controller = new AbortController();
+    const result = cached(wholeFiles, 5, path, () => fetchWhole(path, controller));
+    entry = { controller, result, readers: 0 };
+    downloads.set(path, entry);
+  }
+  entry.readers++;
+  function leave() {
+    if (--entry.readers) return;
+    downloads.delete(path);
+    if (signal.aborted) {
+      if (wholeFiles.get(path) === entry.result) wholeFiles.delete(path);
+      entry.controller.abort();
+    }
+  }
+  signal.addEventListener('abort', leave, { once: true });
+  try {
+    return await entry.result;
+  } finally {
+    signal.removeEventListener('abort', leave);
+    if (!signal.aborted) leave();
+  }
+}
+
+function backend(path, whole, signal) {
   const regional = regionalPath.test(path);
   if (!objectPath.test(path) && !regional) throw new Error('Invalid OM object path');
   const completeRegional = () => cached(wholeFiles, 5, path, async () => {
@@ -40,14 +85,8 @@ function backend(path, whole) {
     return bytes;
   });
   if (whole) {
-    const buffer = () => cached(wholeFiles, 5, path, async () => {
-      const response = await fetchObject(path);
-      const length = Number(response.headers.get('content-length'));
-      if (length < 20 || length > 12000000) throw new Error('Unexpected OM file size');
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      if (bytes.length !== length) throw new Error('Incomplete OM file');
-      return bytes;
-    });
+    let pending;
+    const buffer = () => pending ??= wholeFile(path, signal);
     return {
       count: async () => (await buffer()).length,
       getBytes: async (offset, size) => (await buffer()).subarray(offset, offset + size),
@@ -163,8 +202,8 @@ async function readOctahedral(readArray, child, grid, ranges, time) {
   return data;
 }
 
-async function read({ path, whole, mode, run, ends, names, shape, bounds, ranges, octahedral }) {
-  const reader = await OmFileReader.create(backend(path, whole));
+async function read({ path, whole, mode, run, ends, names, shape, bounds, ranges, octahedral }, signal) {
+  const reader = await OmFileReader.create(backend(path, whole, signal));
   const values = {};
   const scalar = (name) => withChild(reader, name, (child) => child.readScalar(child.dataType()));
   const readArray = (child, requested) => child.read({
@@ -174,6 +213,7 @@ async function read({ path, whole, mode, run, ends, names, shape, bounds, ranges
   const dimensionsMatch = (actual, expected) => actual.length === expected.length &&
     actual.every((dimension, i) => dimension === expected[i]);
   try {
+    signal.throwIfAborted();
     if (mode !== 'terrain') {
       const coordinates = mode === 'spatial' ? 'lat lon' : 'lat lon time';
       const [reference, crs, order] = await Promise.all([
@@ -189,7 +229,11 @@ async function read({ path, whole, mode, run, ends, names, shape, bounds, ranges
       if (Number(await scalar('valid_time')) !== ends[0]) throw new Error('Invalid OM forecast time');
       // Metadata lookup is sequential in the OM reader. Reading children in this
       // order lets the reader reuse its variable index between fields.
-      for (const name of names) {
+      for (const [i, name] of names.entries()) {
+        // Decoding from an in-memory OM file may otherwise run the entire
+        // column in one microtask chain, starving cancellation messages.
+        if (whole && i && i % 16 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+        signal.throwIfAborted();
         values[name] = await withChild(reader, name, (child) => {
           if (!dimensionsMatch(child.getDimensions(), shape)) throw new Error('Invalid OM field shape');
           return octahedral ? readOctahedral(readArray, child, octahedral, ranges) : readArray(child, ranges);
@@ -259,11 +303,20 @@ function moistureTemperature({ element, temperature, humidity, pressure, elevati
   return { [element]: values };
 }
 
-self.onmessage = async ({ data: { id, request } }) => {
+self.onmessage = async ({ data: { id, request, cancel } }) => {
+  if (cancel) {
+    active.get(id)?.abort();
+    return;
+  }
+  const controller = new AbortController();
+  active.set(id, controller);
   try {
-    const fields = request.mode === 'moisture-temperature' ? moistureTemperature(request) : await read(request);
+    const fields = request.mode === 'moisture-temperature' ? moistureTemperature(request) : await read(request, controller.signal);
+    if (controller.signal.aborted) return;
     self.postMessage({ id, fields }, Object.values(fields).map((field) => field.buffer));
   } catch (error) {
-    self.postMessage({ id, error: String(error.message) });
+    if (!controller.signal.aborted) self.postMessage({ id, error: String(error.message) });
+  } finally {
+    active.delete(id);
   }
 };

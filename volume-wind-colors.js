@@ -1,6 +1,8 @@
 // Position, colour, normalised age along the tail, speed, pressure,
 // vertical velocity and opacity. Same layout for trails and their tips.
 export const windStride=11;
+// WebGL trails only need xyz, RGB, age and opacity after colour mapping.
+export const windDrawStride=8;
 // Same colour order from low to high altitude. Heights are editable
 // reference levels above sea level, not a conversion of forecast pressure.
 const levels=[
@@ -84,11 +86,16 @@ export function windStops(stops,{min,max,samples}={}) {
   return Array.from(values.values()).sort((a,b)=>a.value-b.value);
 }
 
-export function colorWindLines(palette,offset,vertices) {
-  for (let i=0;i<vertices.length;i+=windStride) {
+export function colorWindLines(palette,offset,vertices,packed) {
+  const out=packed ?? vertices, stride=packed ? windDrawStride : windStride;
+  for (let i=0,j=0;i<vertices.length;i+=windStride,j+=stride) {
+    if (packed) {
+      out[j]=vertices[i]; out[j+1]=vertices[i+1]; out[j+2]=vertices[i+2];
+      out[j+6]=vertices[i+6]; out[j+7]=vertices[i+10];
+    }
     const value=vertices[i+offset];
     if (!Number.isFinite(value)) {
-      vertices[i+3]=.63; vertices[i+4]=.67; vertices[i+5]=.72;
+      out[j+3]=.63; out[j+4]=.67; out[j+5]=.72;
       continue;
     }
     let low=palette[0], high=low;
@@ -98,7 +105,7 @@ export function colorWindLines(palette,offset,vertices) {
       low=next;
     }
     const fraction=high===low ? 0 : (value-low.value)/(high.value-low.value);
-    for (let c=0;c<3;c++) vertices[i+3+c]=(low.channels[c]+(high.channels[c]-low.channels[c])*fraction)/255;
+    for (let c=0;c<3;c++) out[j+3+c]=(low.channels[c]+(high.channels[c]-low.channels[c])*fraction)/255;
   }
 }
 
@@ -133,7 +140,7 @@ export function createWindColors(get,changed) {
   const select=get('wind-color-mode'), list=get('wind-stops');
   const buttons=get('wind-presets');
   const settings=Object.fromEntries(Object.keys(modes).map(id=>[id,{points:defaultStops(id),choice:defaultChoice(id),custom:null}]));
-  let lines=[], stats=new Map(), split;
+  let lines=[], stats=new Map(), split, packed;
   const activeMode=()=>modes[select.value];
   const current=()=>settings[select.value];
   const stops=()=>current().points;
@@ -294,16 +301,20 @@ export function createWindColors(get,changed) {
   return {
     setLines(next) {
       lines=next; stats=new Map();
-      if (!lines.length) split=null;
+      if (!lines.length) split=packed=null;
       updatePreview();
     },
-    colorLines(vertices) {
+    colorLines(vertices,compact=false) {
       if (select.value==='vertical' && vertices.length) {
         if (!split || split.length<vertices.length*2) split=new Float32Array(2**Math.ceil(Math.log2(vertices.length*2)));
         vertices=splitAtZero(vertices,split);
       }
-      colorWindLines(palette(),activeMode().offset,vertices);
-      return vertices;
+      // Keep the original samples available for recolouring paused wind.
+      const size=vertices.length/windStride*windDrawStride;
+      if (compact && (!packed || packed.length<size))
+        packed=new Float32Array(Math.max(size,Math.ceil((packed?.length ?? 0)*1.25)));
+      colorWindLines(palette(),activeMode().offset,vertices,compact ? packed : null);
+      return compact ? packed.subarray(0,size) : vertices;
     },
     legend() {
       const colors=palette(), {name,unit}=activeMode();

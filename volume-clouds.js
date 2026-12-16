@@ -2,7 +2,7 @@ import { columnPatterns, oceanGrid, organisedShields, patternNames, stormEnviron
 // Diagnostic envelopes in metres above sea level. A gap in the model profile
 // ends an envelope. Texture inside the envelope represents unresolved structure.
 import { gridSample } from './layers.js?v=gsm-native-times';
-import { atHeight, clamp, columnAt, earthRadius, geometricWind, KM_LAT } from './volume-data.js?v=cloud-ascent-texture';
+import { atHeight, clamp, columnAt, earthRadius, geometricWind, KM_LAT } from './volume-data.js?v=lean-ft3-1';
 
 import { condensationLevel, dewPoint, soundingHeight } from './profile-thermodynamics.js?v=cross-section-wind';
 
@@ -899,6 +899,7 @@ export async function cloudOverview(field, total, grid, covers, current=()=>true
   const patterns=new Uint8Array(cells), shield=new Uint8Array(cells);
   const systems=new Uint8Array(cells),cores=new Uint8Array(cells), highAngle=new Float32Array(cells).fill(NaN);
   const lightRain=new Uint8Array(cells);
+  const signature=new Float64Array(4);
   let slice=performance.now();
   for (let y=0;y<height;y++) {
     if (performance.now()-slice>8) {
@@ -947,7 +948,7 @@ export async function cloudOverview(field, total, grid, covers, current=()=>true
         motifs.set([(base+500)/12000,depth/24000,1,anvil ? 1 : 0]
           .map(v=>Math.round(255*weight*clamp(v,0,1))),4*cells+4*(y*width+x));
       }
-      const signature=[0,0,0,0];
+      signature.fill(0);
       cirrus[4*cell]=cirrus[4*cell+1]=128;
       let bestPattern=0,sum=0,bestJet=0;
       for (const part of parts) {
@@ -975,9 +976,9 @@ export async function cloudOverview(field, total, grid, covers, current=()=>true
         if (part.patternStrength>.25 && weight*part.patternStrength>bestPattern) {
           patterns[cell]=part.pattern;bestPattern=weight*part.patternStrength;
         }
-        if (part.motifs) part.motifs.forEach((v,n)=>{signature[n]+=weight*v;});
+        if (part.motifs) for (let n=0;n<part.motifs.length;n++) signature[n]+=weight*part.motifs[n];
       }
-      if (sum>0) motifs.set(signature.map(v=>Math.round(255*clamp(v/sum,0,1))),4*cell);
+      if (sum>0) for (let n=0;n<4;n++) motifs[4*cell+n]=Math.round(255*clamp(signature[n]/sum,0,1));
     }
   }
   const styleGrid=[field.west,field.south,field.dx*strideX,

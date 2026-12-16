@@ -1,5 +1,5 @@
 import { Protobuf, decodeGeometry, latitude, longitude, visibleTiles } from './basemap.js?v=volume-ground-2';
-import { clamp, earthRadius } from './volume-data.js?v=volume-horizon';
+import { clamp, earthRadius } from './volume-data.js?v=lean-ft3-1';
 import { fetchTile, visitTiles } from './volume-ground.js?v=flight-scenery-1';
 
 const decoder=new TextDecoder();
@@ -8,6 +8,15 @@ const placeRank={country:0,state:1,city:2,town:3,village:4,suburb:5,quarter:6,ne
 const interest={park:'park',garden:'park',national_park:'park',hospital:'medical',clinic:'medical',
   railway:'station',station:'station',airport:'station',peak:'peak',university:'place',museum:'place'};
 const radians=Math.PI/180;
+const limits=[Infinity,35,10,2,.65,.25,.12,.065,.018];
+
+function prepareLabel(label) {
+  const latitude=label.point[1]*radians;
+  label.cosLat=Math.cos(latitude);
+  label.size=label.rank<=2 ? 15 : label.rank<=5 ? 13 : 12;
+  label.span=7+Array.from(label.name).reduce((n,ch)=>n+label.size*(ch.charCodeAt(0)<256 ? .62 : 1),0);
+  return label;
+}
 
 const tileHost='https://tiles.openfreemap.org';
 let placeTemplate;
@@ -58,8 +67,8 @@ function tileNames(data,tile) {
       const rank=layer==='place' ? placeRank[props.class] ?? 7 : type==='peak' ? 7 : 8;
       decodeGeometry(feature.get(4),{moveTo(x,y){
         if (x<0 || y<0 || x>=extent || y>=extent) return;
-        result.push({name,placeClass:props.class,point:[longitude(tile.x+x/extent,tile.count),latitude(tile.y+y/extent,tile.count)],
-          type,rank,order:Number(props.rank)||10});
+        result.push(prepareLabel({name,placeClass:props.class,point:[longitude(tile.x+x/extent,tile.count),latitude(tile.y+y/extent,tile.count)],
+          type,rank,order:Number(props.rank)||10}));
       }},extent,(x,y)=>[x,y]);
     }
   }
@@ -73,10 +82,11 @@ function projector(view,width,height,elevation,heights) {
   const sy=Math.sin(view.yaw),cy=Math.cos(view.yaw),sp=Math.sin(view.pitch),cp=Math.cos(view.pitch);
   const distance=view.distance,focus=view.focusHeight*view.exaggeration/1000;
   const eye=[distance*cp*sy,-distance*cp*cy,earthRadius+focus+distance*sp];
-  return point=>{
-    const dlat=point[1]*radians-lat,dlon=(point[0]-view.lon)*radians,c=Math.cos(point[1]*radians);
-    const drop=2*(Math.sin(dlat/2)**2+cl*c*Math.sin(dlon/2)**2);
-    const normal=[c*Math.sin(dlon),Math.sin(dlat)+2*sl*c*Math.sin(dlon/2)**2,1-drop];
+  return ({point,cosLat:c})=>{
+    const dlat=point[1]*radians-lat,dlon=(point[0]-view.lon)*radians;
+    const halfSin2=Math.sin(dlon/2)**2;
+    const drop=2*(Math.sin(dlat/2)**2+cl*c*halfSin2);
+    const normal=[c*Math.sin(dlon),Math.sin(dlat)+2*sl*c*halfSin2,1-drop];
     // Only anchors are fixed. The sightline samples below move with the eye.
     let terrain=heights.get(point);
     if (terrain===undefined) {
@@ -122,7 +132,7 @@ export function createPlaceLabels(host,toggle,geography,elevation,stationElevati
     if (currentView) draw(currentView);
   }
   function setStations(next) {
-    stations=next;
+    stations=next.map(({name,point})=>prepareLabel({name,point,type:'amedas',rank:2,order:-1}));
     stationHeights=new WeakMap();
     version++;
   }
@@ -136,6 +146,7 @@ export function createPlaceLabels(host,toggle,geography,elevation,stationElevati
       base=(data.cities??[]).map(([name,lon,lat,,population])=>({name,point:[lon,lat],type:'place',
         rank:population>=2000000 ? 1 : population>=300000 ? 2 : 3,order:1/Math.max(1,population)}));
       for (const [name,lon,lat] of data.mountains??[]) base.push({name,point:[lon,lat],type:'peak',rank:7,order:10});
+      base.forEach(prepareLabel);
       updated();
     });
     try {
@@ -169,41 +180,44 @@ export function createPlaceLabels(host,toggle,geography,elevation,stationElevati
     stamp=key;
     const project=projector(view,width,height,elevation,placeHeights);
     const candidates=[];
-    for (const label of toggle.checked ? [...base,...names] : []) {
-      if (label.placeClass==='country' && view.radius<500) continue;
-      const p=project(label.point);
-      if (!p) continue;
-      const kmPerPixel=p.depth/((view.lens*.5)*height);
-      const limit=[Infinity,35,10,2,.65,.25,.12,.065,.018][label.rank];
-      if (kmPerPixel>limit) continue;
-      candidates.push({...label,...p});
+    if (toggle.checked) {
+      for (const group of [base,names]) for (const label of group) {
+        if (label.placeClass==='country' && view.radius<500) continue;
+        const p=project(label);
+        if (!p || p.depth/((view.lens*.5)*height)>limits[label.rank]) continue;
+        candidates.push({label,...p});
+      }
     }
     if (stations.length && view.radius<=160) {
       const projectStation=projector(view,width,height,stationElevation,stationHeights);
-      for (const {name,point} of stations) {
-        const p=projectStation(point);
+      for (const label of stations) {
+        const p=projectStation(label);
         if (p && p.depth<=.35*(view.lens*.5)*height) {
-          candidates.push({name,type:'amedas',rank:2,order:-1,...p});
+          candidates.push({label,...p});
         }
       }
     }
-    candidates.sort((a,b)=>a.rank-b.rank || a.order-b.order || a.depth-b.depth || a.name.localeCompare(b.name));
-    const boxes=[],seen=new Set(),fragment=document.createDocumentFragment();
+    candidates.sort((a,b)=>a.label.rank-b.label.rank || a.label.order-b.label.order || a.depth-b.depth || a.label.name.localeCompare(b.label.name));
+    const boxes=[],seen=new Set();
     const budget=Math.max(5,Math.min(26,Math.round(width*height/38000)));
     for (const c of candidates) {
-      if (seen.has(c.name)) continue;
-      const size=c.rank<=2 ? 15 : c.rank<=5 ? 13 : 12;
-      const span=7+Array.from(c.name).reduce((n,ch)=>n+size*(ch.charCodeAt(0)<256 ? .62 : 1),0);
-      const left=Math.round(c.x+(c.type==='amedas' ? 6 : 0)),top=Math.round(c.y-9),right=left+span;
+      const {name,type,size,span}=c.label;
+      if (seen.has(name)) continue;
+      const left=Math.round(c.x+(type==='amedas' ? 6 : 0)),top=Math.round(c.y-9),right=left+span;
       if (right>width-4 || boxes.some(([l,t,r,b])=>left<r+28 && right>l-28 && top<b+15 && top+18>t-15)) continue;
       if (!c.visible()) continue;
-      const el=document.createElement('span');
-      el.className=c.type;el.textContent=c.name;el.style.fontSize=size+'px';
-      el.style.transform='translate('+left+'px,'+top+'px)';
-      fragment.append(el);boxes.push([left,top,right,top+18]);seen.add(c.name);
+      // Reuse nodes in display order, preserving visibility and tie-breaking.
+      const el=host.children[boxes.length] ?? document.createElement('span');
+      if (el.className!==type) el.className=type;
+      if (el.textContent!==name) el.textContent=name;
+      if (el.style.fontSize!==size+'px') el.style.fontSize=size+'px';
+      const transform='translate('+left+'px, '+top+'px)';
+      if (el.style.transform!==transform) el.style.transform=transform;
+      if (!el.parentNode) host.append(el);
+      boxes.push([left,top,right,top+18]);seen.add(name);
       if (boxes.length===budget) break;
     }
-    host.replaceChildren(fragment);
+    while (host.childElementCount>boxes.length) host.lastElementChild.remove();
   }
   return {load,draw,clear,invalidate,setStations};
 }

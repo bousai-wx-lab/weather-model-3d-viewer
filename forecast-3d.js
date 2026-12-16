@@ -1,5 +1,5 @@
-import { createVolumeViewer } from './volume-viewer.js?v=phone-grab-1';
-import { msmFT3Catalog, loadMSMFT3, msmFT3Phase, msmFT3Clouds } from './archive.js?v=msm-ft3-1';
+import { createVolumeViewer } from './volume-viewer.js?v=lean-ft3-1';
+import { msmFT3Catalog, loadMSMFT3, msmFT3Phase, msmFT3Clouds } from './archive.js?v=lean-ft3-1';
 import { municipalityAt, loadAmedasStations } from './geography.js?v=1';
 
 const panel = document.querySelector('#volume-dialog');
@@ -12,8 +12,7 @@ const jst = new Intl.DateTimeFormat('ja-JP', {
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
 const formatTime = value => jst.format(new Date(value));
-const interval = 3 * 3600000;
-let viewer, geometry, sectionNames, selectedRun, adjacentRun;
+let viewer, geometry, sectionNames, selectedRun;
 let byTime = new Map();
 
 async function json(path) {
@@ -34,16 +33,13 @@ function selectSlot() {
   body.inert = !slot;
   if (!slot) {
     if (selectedRun) viewer.clear();
-    selectedRun = adjacentRun = undefined;
+    selectedRun = undefined;
     return;
   }
-  const nextTime = new Date(Date.parse(slot.end) + interval).toISOString().slice(0, 16) + 'Z';
-  const nextWind = byTime.get(nextTime);
-  if (selectedRun === slot.run && adjacentRun === nextWind?.run) return;
+  if (selectedRun === slot.run) return;
   selectedRun = slot.run;
-  adjacentRun = nextWind?.run;
-  viewer.select({ ...slot, nextWind, key: 'msm', label: 'MSM', geometry, formatTime,
-    loadClouds: (end, grid) => msmFT3Clouds(slot.run, end, grid) });
+  viewer.select({ ...slot, key: 'msm', label: 'MSM', geometry, formatTime,
+    loadClouds: (end, grid, signal) => msmFT3Clouds(slot.run, end, grid, signal) });
 }
 
 function showSlots(slots, complete) {
@@ -66,7 +62,7 @@ async function update() {
     geometry ??= await json('boundaries.json');
     viewer ??= createVolumeViewer(panel,
       (key, run, end, signal) => loadMSMFT3(run, end, signal),
-      (key, run, end) => msmFT3Phase(run, end),
+      (key, run, end, fields, signal) => msmFT3Phase(run, end, fields, signal),
       municipalityAt, geographicNames, loadAmedasStations);
     const { slots, errors } = await msmFT3Catalog(Date.now(), slots => showSlots(slots, false));
     showSlots(slots, true);

@@ -1,7 +1,6 @@
 // Pack the existing two motif maps and one byte per height interval into
 // texture unit 7. Each interval describes a complete bilinear footprint.
 // It depends only on the forecast, never on the camera, lighting or scale.
-const spaces = new WeakMap();
 const dry = 1;
 const still = 2;
 const neutralShape = 4;
@@ -43,9 +42,32 @@ function blockCeilings({guide,grid,styleGrid},pixels,width) {
   }
 }
 
+// Same 64 nonlinear height bins and float32 accumulation as the renderer.
+// Use a single work row for all four shadow bands instead of a whole grid.
+export function opticalLayers({volume,styleGrid}) {
+  const width=styleGrid[4],height=styleGrid[5];
+  const depth=new Float32Array(width*4), shadow=new Uint8Array(width*height*4);
+  const level=t=>-.5+24.5*(.28*t+.72*t*t);
+  const bins=Array.from({length:64},(_,k)=>{
+    const h=level((k+.5)/64);
+    const channel=h<2.5 ? 0 : h<5.3 ? 1 : h<9 ? 2 : 3;
+    const dz=level((k+1)/64)-level(k/64);
+    return {offset:4*((k%8)*width+(k>>3)*height*width*8),channel,scale:3*dz/(255*255)};
+  });
+  for (let y=0;y<height;y++) {
+    depth.fill(0);
+    for (const {offset,channel,scale} of bins) {
+      for (let x=0,src=offset+y*width*32;x<width;x++,src+=4) {
+        const value=volume[src];
+        depth[x*4+channel]+=scale*value*value;
+      }
+    }
+    for (let i=0;i<depth.length;i++) shadow[y*depth.length+i]=Math.round(255*(1-Math.exp(-.72*depth[i])));
+  }
+  return shadow;
+}
+
 export function cloudSpace(overview) {
-  const cached = spaces.get(overview);
-  if (cached) return cached;
   const { styleGrid, motifs, volume, shape, bounds, weather } = overview;
   const cols = styleGrid[4], rows = styleGrid[5];
   const width = cols * 4, height = rows * 6;
@@ -112,9 +134,7 @@ export function cloudSpace(overview) {
       }
     }
   }
-  const result = { width, height, pixels };
-  spaces.set(overview, result);
-  return result;
+  return { width, height, pixels };
 }
 
 // Insert after sliceUV/interpolateAtlas. Sample flags only at texel centres.

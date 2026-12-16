@@ -11,7 +11,7 @@
   <link rel="icon" href="bousai-wx-lab-icon.png" type="image/png">
   <meta name="referrer" content="no-referrer">
   <link rel="canonical" href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/">
-  <script type="module" src="forecast-3d.js?v=phone-grab-1"></script>
+  <script type="module" src="forecast-3d.js?v=lean-ft3-1"></script>
   <script type="module" src="analytics-consent.js?v=2"></script>
 </head>
 <body>
@@ -188,7 +188,6 @@
               <label><input type="radio" name="volume-wind-mode" id="volume-wind-all" checked> 全層の空気粒子</label>
               <label><input type="radio" name="volume-wind-mode" id="volume-wind-custom"> 層を個別に選ぶ</label>
             </div>
-            <label id="volume-wind-evolve-control" hidden><input type="checkbox" id="volume-wind-evolve"> 次の初期値のFT3までの風の変化を追う</label>
             <div id="volume-wind-levels" role="group" aria-label="表示する風の層" hidden></div>
           </details>
           <button id="volume-plan" hidden>北を上にして面を俯瞰</button>
@@ -247,7 +246,7 @@
           <p>操縦設定でEscを押すと飛行を再開します。飛行中は「飛行を終了」かEscで通常の地図操作に戻ります。</p>
           <p>飛行アイコンの動きは演出です。羽先の揺れには飛行位置のMSMの水平風を使い、モデルの地上10 mより低い場所では10 mの風を使います。高さは視点の位置です。</p>
           <p>「全域」でモデル全体を真上から見渡せます。「北↑」で北を上にし、「初期視点」で最初の位置に戻ります。</p>
-          <p>全層では、地上10 mと上空の各気圧面・層間から粒を出します。上空では粒の位置と経過時間に応じて東西風・南北風・鉛直風を補間します。3時間後の対象日時が選べる場合は、次の初期値のFT3までの風の変化も追えます。風が強い区間ほど粒は速く進みます。</p>
+          <p>全層では、地上10 mと上空の各気圧面・層間から粒を出します。選んだ時刻の風に沿って粒が動き、上空では粒の位置に応じて東西風・南北風・鉛直風を補間します。風が強い区間ほど粒は速く進みます。</p>
           <p>初期表示は風速の5色で、先端の丸印はオフです。風速・鉛直風速・高度・気圧から色分けを選び、2色、3色、5色、7色のグラデーションを切り替えられます。「色と値をカスタマイズ」で各色と基準値を調整できます。</p>
           <p>鉛直風速では流線に沿って、下降を寒色、上昇を暖色で示します。既定の5色はゼロ付近の弱い動きも見分けやすい配色です。</p>
           <p>「鉛直流の情報を表示」で先端の丸印を流線の色分けと独立して切り替えられます。上昇・ほぼ水平・下降の印の色も個別に変更できます。小さな白丸は地上10 mや個別に選んだ気圧面の水平風です。オフにすると白丸を含む先端の印が消えます。</p>
