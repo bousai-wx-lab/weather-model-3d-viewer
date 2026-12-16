@@ -1,5 +1,5 @@
 import { createVolumeViewer } from './volume-viewer.js?v=lean-ft3-1';
-import { msmFT3Catalog, loadMSMFT3, msmFT3Phase, msmFT3Clouds } from './archive.js?v=lean-ft3-1';
+import { msmFT3Catalog, loadMSMFT3, msmFT3Phase, msmFT3Clouds } from './archive.js?v=msm-feed-1';
 import { municipalityAt, loadAmedasStations } from './geography.js?v=1';
 
 const panel = document.querySelector('#volume-dialog');
@@ -14,6 +14,7 @@ const jst = new Intl.DateTimeFormat('ja-JP', {
 const formatTime = value => jst.format(new Date(value));
 let viewer, geometry, sectionNames, selectedRun;
 let byTime = new Map();
+let followNewest = true;
 
 async function json(path) {
   const response = await fetch(path, { signal: AbortSignal.timeout(12000) });
@@ -49,7 +50,10 @@ function showSlots(slots, complete) {
   const sorted = slots.slice().sort((a, b) => b.end.localeCompare(a.end));
   byTime = new Map(sorted.map(slot => [slot.end, slot]));
   time.replaceChildren(...sorted.map(({ end }) => new Option(formatTime(end), end)));
-  if (byTime.has(previous)) time.value = previous;
+  // The first list can lag behind the source. Follow newly confirmed slots
+  // only during startup, never after an explicit selection or on a refresh.
+  if (!followNewest && byTime.has(previous)) time.value = previous;
+  if (complete && sorted.length) followNewest = false;
   time.disabled = !sorted.length;
   if (sorted.length) status.hidden = true;
   selectSlot();
@@ -62,7 +66,7 @@ async function update() {
     geometry ??= await json('boundaries.json');
     viewer ??= createVolumeViewer(panel,
       (key, run, end, signal) => loadMSMFT3(run, end, signal),
-      (key, run, end, fields, signal) => msmFT3Phase(run, end, fields, signal),
+      (key, run, end, fields, signal) => msmFT3Phase(run, end, fields, signal, byTime.get(end)?.phase),
       municipalityAt, geographicNames, loadAmedasStations);
     const { slots, errors } = await msmFT3Catalog(Date.now(), slots => showSlots(slots, false));
     showSlots(slots, true);
@@ -78,6 +82,9 @@ async function update() {
   }
 }
 
-time.addEventListener('change', () => selectSlot());
+time.addEventListener('change', () => {
+  followNewest = false;
+  selectSlot();
+});
 void update();
 setInterval(() => { if (!document.hidden) void update(); }, 10 * 60000);

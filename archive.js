@@ -1311,11 +1311,68 @@ export function completeFT3(run, surface, upper) {
   return hasFT3(surface, end, requiredGround) && hasFT3(upper, end, requiredAir) ? { run, end } : null;
 }
 
+// Cap the body itself even when HTTP omits Content-Length or adds compression.
+async function limitedBytes(stream, limit) {
+  const reader = stream.getReader();
+  const bytes = new Uint8Array(limit);
+  let offset = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return bytes.subarray(0, offset);
+      if (offset + value.length > limit) {
+        void reader.cancel().catch(() => {});
+        throw new Error('MSM配信サイズが上限を超えました。');
+      }
+      bytes.set(value, offset);
+      offset += value.length;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+async function msmFeed(path, limit, signal, cache = 'default') {
+  const response = await fetch(new URL('../msm-data/' + path, import.meta.url), {
+    mode: 'same-origin', credentials: 'omit', redirect: 'error', cache, signal,
+  });
+  if (response.status !== 200) throw new Error('MSM配信を取得できませんでした。');
+  return limitedBytes(response.body, limit);
+}
+
+const isSha256 = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+const validPhase = phase => isSha256(phase?.sha256) && isSha256(phase.inputs) &&
+  Number.isInteger(phase.bytes) && phase.bytes > 0 && phase.bytes <= 220000;
+
+async function indexedSlots(candidates) {
+  const bytes = await msmFeed('ft3.json', 32000, AbortSignal.timeout(1500), 'no-cache');
+  const list = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  const grid = SPEC.msm.surface.grid;
+  if (list?.version !== 1 || list.key !== 'msm' || !Array.isArray(list.grid) ||
+      list.grid.length !== grid.length || !grid.every((v, i) => list.grid[i] === v) ||
+      !Array.isArray(list.runs) || list.runs.length > candidates.length) {
+    throw new Error('MSMの一覧または格子が一致しません。');
+  }
+  const slots = new Map();
+  for (const { run, end, phase } of list.runs) {
+    requireFT3(run, end);
+    if (slots.has(run)) throw new Error('MSMの初期値が重複しています。');
+    if (phase !== undefined && !validPhase(phase)) {
+      throw new Error('降水相の配信情報が不正です。');
+    }
+    slots.set(run, { run, end, phase });
+  }
+  return candidates.filter(run => slots.has(run)).map(run => slots.get(run));
+}
+
 export async function msmFT3Catalog(now = Date.now(), onUpdate = () => {}) {
-  const slots = [];
+  const candidates = recentRunTimes(now);
+  const slots = await indexedSlots(candidates).catch(() => []);
+  const indexed = new Set(slots.map(slot => slot.run));
   let errors = 0;
+  if (slots.length) onUpdate(slots.slice(), errors);
   const { surface, upper } = SPEC.msm;
-  await batch(recentRunTimes(now), async run => {
+  await batch(candidates.filter(run => !indexed.has(run)), async run => {
     try {
       const [ground, air] = await Promise.all([
         openMetadata('data_spatial', surface, run),
@@ -1367,11 +1424,60 @@ export async function loadMSMFT3(run, end, signal) {
   return { ...fields, run, end };
 }
 
-export async function msmFT3Phase(run, end, fields, signal) {
+async function sha256(bytes) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function preparedPhase(run, end, { surfaceGrid: grid, ground }, phase, selection) {
+  const signal = AbortSignal.any([selection, AbortSignal.timeout(1500)]);
+  // The publisher hashes exactly the two quantized surface inputs of the
+  // local classifier, in little-endian order, including any missing cells.
+  const size = grid[4] * grid[5];
+  const inputs = new DataView(new ArrayBuffer(size * 4));
+  const rain = quantize(ground.precipitation, SURFACE.rain);
+  const temperature = quantize(ground.temperature_2m, SURFACE.temperature);
+  for (let i = 0; i < size; i++) {
+    inputs.setInt16(2 * i, rain[i], true);
+    inputs.setInt16(2 * (size + i), temperature[i], true);
+  }
+  if (await sha256(inputs) !== phase.inputs) throw new Error('降水相の地上入力が一致しません。');
+  signal.throwIfAborted();
+  const compressed = await msmFeed('data/phase-' + phase.sha256 + '.bin', phase.bytes, signal);
+  if (compressed.length !== phase.bytes) throw new Error('降水相のサイズが一致しません。');
+  if (await sha256(compressed) !== phase.sha256) {
+    throw new Error('降水相の内容が一致しません。');
+  }
+  signal.throwIfAborted();
+  const header = new TextEncoder().encode('msm-ft3-v1 ' + run + ' ' + end + '\n');
+  const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate'), { signal });
+  const bytes = await limitedBytes(stream, header.length + size);
+  signal.throwIfAborted();
+  if (bytes.length !== header.length + size || !header.every((v, i) => bytes[i] === v)) {
+    throw new Error('降水相の格子または予報時刻が一致しません。');
+  }
+  const values = new Int16Array(size);
+  for (let i = 0; i < size; i++) {
+    const value = bytes[header.length + i];
+    if (value > 6 && value !== 255) throw new Error('降水相の値が不正です。');
+    values[i] = value === 255 ? MISSING : value;
+  }
+  return { precipitation_phase: values };
+}
+
+export async function msmFT3Phase(run, end, fields, signal, phase) {
   requireFT3(run, end);
   signal.throwIfAborted();
   if (fields.run !== run || fields.end !== end) throw new Error('降水相の初期値・予報時刻が一致しません。');
   const { surfaceGrid, upperGrid, ground } = fields;
+  if (validPhase(phase) && typeof DecompressionStream === 'function' && globalThis.crypto?.subtle) {
+    try {
+      return await preparedPhase(run, end, fields, phase, signal);
+    } catch {
+      // A missing or stale asset must not disable rain, or revive an old view.
+      signal.throwIfAborted();
+    }
+  }
   // Snow classification uses actual terrain, not the model surface.
   const elevation = await terrainElevation('msm', surfaceGrid);
   signal.throwIfAborted();
