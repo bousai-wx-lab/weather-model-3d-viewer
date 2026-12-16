@@ -1390,7 +1390,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (state!=='flying') {
       imagery.cancelPrefetch();
       bird.tapStart=bird.resumePoint=null;
-      bird.wheelRemainder=0;
+      bird.wheel=null;
       centerPad();
     }
     flightAction.textContent=state==='landed' ? '離陸' : '操縦設定';
@@ -1418,7 +1418,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     birdButton.textContent=active ? '飛行を終了' : '飛行モード';
     birdModel.hidden=birdStatus.hidden=get('bird-help').hidden=!active;
     flightModes.hidden=optionsPanel.hidden=flightAltitude.hidden=flightSpeed.hidden=!active;
-    canvas.setAttribute('aria-label',active ? '飛行モード。上で上昇、下で下降、左右で旋回。ホイールで速度調整。左クリックかタップで一時停止・操縦設定、着地後は離陸。Escで終了。' : mapLabel);
+    canvas.setAttribute('aria-label',active ? '飛行モード。上で上昇、下で下降、左右で旋回。ホイールを前に回すと加速、手前に回すと減速。左クリックかタップで一時停止・操縦設定、着地後は離陸。Escで終了。' : mapLabel);
     if (active) {
       const high=view.mode==='eye' ? 20000 : 1500;
       useCameraPosition();
@@ -1811,21 +1811,38 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (landed && bird.queued && bird.landing===1) takeOff();
     return bird.state==='flying' || landingInMotion();
   }
-  function adjustFlightSpeed(ticks,now) {
-    if (bird.state!=='flying' || pauseMenu.open) return;
-    // Four points per notch. Accumulate small trackpad deltas but discard
-    // overscroll at either stop, on reversal and between gestures.
-    if (now-bird.wheelTime>220 || ticks*bird.wheelRemainder<0) bird.wheelRemainder=0;
-    bird.wheelTime=now;
-    const total=bird.wheelRemainder+ticks*4;
-    const step=Math.trunc(total);
-    const next=clamp(Math.round(flightOptions.speed*50)+step,0,100);
-    bird.wheelRemainder=(next===0 && ticks<0 || next===100 && ticks>0) ? 0 : total-step;
-    if (step) setFlightOption('speed',next/50);
+  function adjustFlightSpeed(e) {
+    if (bird.state!=='flying' || pauseMenu.open || e.ctrlKey || !Number.isFinite(e.deltaY) || !e.deltaY) return;
+    // The map's zoom limiter must not absorb the second quick notch.
+    const sign=Math.sign(e.deltaY), delta=Math.abs(e.deltaY);
+    let points;
+    if (e.deltaMode!==0 || delta>=40) {
+      // A typical mouse notch reports three lines or about 100 pixels.
+      // Count bundled notches too, up to half the range in one event.
+      const unit=e.deltaMode===1 ? 3 : 100;
+      const notches=e.deltaMode===2 ? 2 : clamp(Math.round(delta/unit),1,2);
+      points=notches*25;
+      bird.wheel=null;
+    } else {
+      // Accumulate high-resolution deltas instead of counting every small
+      // trackpad event as a notch. Discard the inertia on reversal.
+      if (!bird.wheel || bird.wheel.sign!==sign || e.timeStamp-bird.wheel.last>120) {
+        bird.wheel={sign,distance:0,applied:0};
+      }
+      const wheel=bird.wheel;
+      wheel.last=e.timeStamp;
+      wheel.distance+=delta;
+      const total=Math.min(50,Math.round(wheel.distance*25/40));
+      points=total-wheel.applied;
+      wheel.applied=total;
+      if (!points) return;
+    }
+    const current=Math.round(flightOptions.speed*50);
+    setFlightOption('speed',clamp(current+sign*points,0,100)/50);
   }
   canvas.onwheel=e=>{
     e.preventDefault();
-    if (bird && (e.ctrlKey || bird.state!=='flying')) return;
+    if (bird) { adjustFlightSpeed(e); return; }
     // A nominal notch is 100 CSS pixels or three lines. Limit bursts at
     // input time, including reduced motion, without queuing a long coast.
     const unit=e.deltaMode===1 ? 100/3 : e.deltaMode===2 ? canvas.clientHeight : 1;
@@ -1839,7 +1856,6 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const amount=wheelSign*Math.min(Math.abs(ticks),wheelCredit);
     wheelCredit-=Math.abs(amount);
     if (!amount) return;
-    if (bird) { adjustFlightSpeed(amount,now); return; }
     if (reduceMotion.matches) { applyWheel(amount); return; }
     if (!wheelMotion) {
       wheelMotion={amount:0,last:now};
