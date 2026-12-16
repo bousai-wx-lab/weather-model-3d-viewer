@@ -1419,6 +1419,20 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
   .volume-head #analytics-settings { grid-area: analytics; min-height: 36px; padding-inline: 6px; }
   .volume-flight-control { grid-area: flight; }
   #volume-bird, #volume-avatar { min-height: 36px; }
+  @media (max-width: 409px), (orientation: landscape) and (max-width: 609px) {
+    .volume-flight-control { gap: 3px; }
+    #volume-avatar { padding-inline: 3px; font-size: 12px; }
+    #volume-bird { min-width: 0; padding-inline: 6px; font-size: 12px; }
+  }
+  /* Keep the longest name and the full forecast time visible side by side. */
+  @media (max-width: 374px) {
+    #volume-dialog[data-bird]:not([data-flight-settings]) .volume-flight-control {
+      flex-direction: column; align-items: stretch; gap: 2px;
+    }
+    #volume-dialog[data-bird]:not([data-flight-settings]) :is(#volume-bird,#volume-avatar) {
+      min-height: 26px; padding-block: 2px;
+    }
+  }
   #volume-model { grid-area: model; justify-self: end; }
   #volume-ft { grid-area: ft; justify-self: center; }
   span.tool-forecast-label { grid-area: init; }

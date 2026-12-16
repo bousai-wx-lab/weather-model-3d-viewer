@@ -1,7 +1,5 @@
 import { flightRenderer } from './volume-flight-render.js?v=flight-mobile-1';
-import { drawAirplane } from './volume-airplane.js?v=flight-course-2';
-import { drawSkyHero } from './volume-sky-hero.js?v=flight-course-2';
-import { drawBird } from './volume-bird.js?v=flight-course-2';
+import { flightModels } from './volume-flight-models.js?v=flight-12-1';
 import { oceanGrid } from './volume-cloud-patterns.js?v=reuse-1';
 import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=reuse-1';
 import { canvasGraphics } from './volume-canvas.js?v=reuse-1';
@@ -1703,9 +1701,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     }
     for (const button of presets) button.setAttribute('aria-pressed',String(Number(button.dataset.speed)===position));
   }
-  const models={eagle:drawBird,airplane:drawAirplane,hero:drawSkyHero};
   let renderModel;
-  const timing={eagle:{land:1.55,launch:1.42},airplane:{land:1.35,launch:1.5},hero:{land:1.05,launch:1.15}};
   function ease(start,end,value) {
     const t=clamp((value-start)/(end-start),0,1);
     return t*t*(3-2*t);
@@ -2212,7 +2208,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     bird.flightAngle+=clamp((target-bird.flightAngle)*(1-Math.exp(-dt*6.8)),-1.94*dt,1.94*dt);
     bird.pitchLag+=(lag-bird.pitchLag)*(1-Math.exp(-dt*4));
     // A fast change in grade can cross the whole rear view in one frame.
-    // Ease all three models from the overhead chase view to the underside.
+    // Ease the models from the overhead chase view to the underside.
     const dive=ease(0,.12,-Math.sin(bird.flightAngle)/Math.sin(1.26));
     bird.diveBlend+=clamp(dive-bird.diveBlend,-4.2*dt,4.2*dt);
   }
@@ -2244,7 +2240,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     bird.speed=0;
     const target=mountainTakeoffAltitude();
     bird.launchClimb=target!==null && target>view.focusHeight ? {start:view.focusHeight,target,elapsed:0} : null;
-    bird.boost=bird.launchClimb ? 0 : timing[avatar.value].launch*.7;
+    bird.boost=bird.launchClimb ? 0 : flightModels[avatar.value].launch*.7;
     bird.heldSlope=null;
     bird.rise=0;
     bird.x=bird.y=bird.turn=bird.bank=bird.climb=bird.approach=0;
@@ -2425,14 +2421,14 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const wasLanded=bird.state==='landed';
     const dt=bird.last ? clamp((now-bird.last)/1000,0,.12) : 0;
     bird.last=now;
-    const duration=timing[avatar.value];
+    const model=flightModels[avatar.value];
     if (bird.state==='flying' && dt) {
       if (scene?.detailed && !reduceMotion.matches) view.waterTime=(view.waterTime || 0)+dt;
       let move=dt;
       if (bird.launch>=0) {
-        bird.launch+=dt/duration.launch;
+        bird.launch+=dt/model.launch;
         // Leave time for a crouch or engine run-up with feet/wheels planted.
-        move=clamp((bird.launch-.3)*duration.launch,0,dt);
+        move=clamp((bird.launch-.3)*model.launch,0,dt);
         bird.fold=1-ease(.1,.7,bird.launch);
         if (bird.launch>=1) bird.launch=-1;
       }
@@ -2447,7 +2443,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const landed=bird.state==='landed', flying=bird.state==='flying';
     if (flying || landed) {
       if (landed) {
-        bird.landing=Math.min(1,bird.landing+dt*(bird.queued ? 2.5 : 1)/duration.land);
+        bird.landing=Math.min(1,bird.landing+dt*(bird.queued ? 2.5 : 1)/model.land);
         bird.flare=1;
         followFlightAngle(0,0,dt);
         bird.fold=ease(.08,.92,bird.landing);
@@ -2464,7 +2460,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       // Match the bottom of the first power stroke to the flight cycle.
       // Keep the wind and gaze clocks continuous, even after a long perch.
       if (bird.synchronizeWings && bird.launch>=.465) {
-        bird.beatOffset=-Math.PI/2+(bird.launch-.465)*duration.launch*frequency-bird.phase;
+        bird.beatOffset=-Math.PI/2+(bird.launch-.465)*model.launch*frequency-bird.phase;
         bird.synchronizeWings=false;
       }
       bird.sampleIn-=dt;
@@ -2492,7 +2488,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       grounded:bird.fold,shadow:clamp((12-eyeHeight())/10,0,1),lift,gust:bird.gust};
     if (landed && bird.touchdown) {
       const last=bird.touchdown;
-      const lead=.16*(1-last.approach)/duration.land;
+      const lead=.16*(1-last.approach)/model.land;
       if (bird.landing<lead) {
         const settle=ease(0,lead,bird.landing);
         bird.pose={...last,phase,approach:last.approach+(1-last.approach)*settle,
@@ -2500,7 +2496,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       } else bird.pose.landing=(bird.landing-lead)/(1-lead);
     }
     renderModel??=flightRenderer(birdModel);
-    renderModel(models[avatar.value],bird.pose);
+    renderModel(model.draw,bird.pose);
     if (landed && bird.queued && bird.landing===1) takeOff();
     return bird.state==='flying' || landingInMotion();
   }
