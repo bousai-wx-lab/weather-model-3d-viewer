@@ -4,9 +4,9 @@ import { drawBird } from './volume-bird.js?v=flight-course-2';
 import { drawSleigh } from './volume-sleigh.js?v=flight-12-1';
 import { drawWitch, drawCarpet, drawFairy } from './volume-riders.js?v=flight-12-1';
 import { drawPegasus } from './volume-pegasus.js?v=flight-12-1';
-import { drawSaucer } from './volume-saucer.js?v=flight-12-1';
+import { drawSaucer } from './volume-saucer.js?v=flight-12-2';
 import { drawPaperPlane, drawHangGlider } from './volume-gliders.js?v=flight-12-1';
-import { drawBeetle } from './volume-beetle.js?v=flight-12-1';
+import { drawBeetle } from './volume-beetle.js?v=flight-12-2';
 
 // Seconds from contact to rest and from rest to full flight. The flight
 // controller supplies the same normalised time to every animated part.

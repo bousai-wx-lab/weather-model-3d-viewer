@@ -95,6 +95,8 @@ export function drawSaucer(mesh,state) {
     loft(mesh,[[...b,4,4],[b[0],b[1],z-2.2,8,8],[b[0],b[1],z-3.6,8,8],
       [b[0],b[1],z-3.6,0,0]],(u,v)=>v<.5?alloy:gunmetal,.58);
   }
-  const pose=attitude(state,{pitch:.43,roll:.52,restPitch:.16,restYaw:.45,zoom:1.06});
-  return {...pose,centerY:75+(3+compression)*legs,shadowY:117,shadowWidth:78};
+  // Scale about the steering centre, including the suspension and shadow.
+  const scale=2/3;
+  const pose=attitude(state,{pitch:.43,roll:.52,restPitch:.16,restYaw:.45,zoom:1.06*scale});
+  return {...pose,centerY:75+(3+compression)*legs*scale,shadowY:75+42*scale,shadowWidth:78*scale};
 }

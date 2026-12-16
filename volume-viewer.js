@@ -1,5 +1,5 @@
 import { flightRenderer } from './volume-flight-render.js?v=flight-mobile-1';
-import { flightModels } from './volume-flight-models.js?v=flight-12-1';
+import { flightModels } from './volume-flight-models.js?v=flight-12-2';
 import { oceanGrid } from './volume-cloud-patterns.js?v=reuse-1';
 import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=reuse-1';
 import { canvasGraphics } from './volume-canvas.js?v=reuse-1';

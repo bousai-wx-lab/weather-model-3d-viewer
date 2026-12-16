@@ -1,7 +1,7 @@
 {
   "tool_slug": "weather-model-3d-viewer",
   "generator": "Weather Model 3D Viewer release inventory",
-  "generated_at": "2026-12-16T12:57:00.123096+00:00",
+  "generated_at": "2026-12-16T21:51:47.562762+00:00",
   "files": [
     {
       "path": ".github/workflows/privacy-gate.yml",
@@ -72,7 +72,7 @@
     {
       "path": "forecast-3d.js",
       "bytes": 4074,
-      "sha256": "ccc2a48b2b768727dafc94abbcb82dd1593ad2559b86e2260382d42cbe4d6066",
+      "sha256": "60c7a16ac1071ef5b24199e148b82d241d97824386a74d390c953b177b0e6a5f",
       "mime_type": "text/javascript"
     },
     {
@@ -96,7 +96,7 @@
     {
       "path": "index.html",
       "bytes": 32027,
-      "sha256": "a9e887ed6c004e035e04bb0fa3a706b43884abaeeda15883d5d0446d70849e02",
+      "sha256": "afbe2f49e04356d20e4a4848c9032a6d33837673abcc5ea4a2f14e6358c3a155",
       "mime_type": "text/html"
     },
     {
@@ -215,8 +215,8 @@
     },
     {
       "path": "volume-beetle.js",
-      "bytes": 8753,
-      "sha256": "079de783bd71fa9ee9c48bee4a35f399cafc75cd1465e7e37f2bd9c6a88d043d",
+      "bytes": 8613,
+      "sha256": "d407f17ab14cf395627e985bfe378c60a247021600320ed3b2cbef4d77b5c0f2",
       "mime_type": "text/javascript"
     },
     {
@@ -288,7 +288,7 @@
     {
       "path": "volume-flight-models.js",
       "bytes": 1530,
-      "sha256": "d8476530bccde1bf26a5148b9f5af20334fc5c33e0280bf77fa4145a0505cfc3",
+      "sha256": "357e9c21c52cf95d4804521a9c3f6ab00ab749f668395482f8d56799a2ab9c21",
       "mime_type": "text/javascript"
     },
     {
@@ -365,8 +365,8 @@
     },
     {
       "path": "volume-saucer.js",
-      "bytes": 4548,
-      "sha256": "36af597e3caedd5c10fd1534721e8ebf54e461aeb8a50e14ef8f868dbe7a982d",
+      "bytes": 4668,
+      "sha256": "859fc8c132c60c940c7c0cd3321abf1ae4c771b9aff1a2e40dee9c6f4a1fd35e",
       "mime_type": "text/javascript"
     },
     {
@@ -384,7 +384,7 @@
     {
       "path": "volume-viewer.js",
       "bytes": 134122,
-      "sha256": "4ccc626f8bfadfffc289e9ce5a5259686f801e88b6bfeddf9c8b2fd3fb59ac24",
+      "sha256": "de4a72919d2800e4fa1b28f816eb75e3c0174c53ffe9a7ec415a8e033f0d0783",
       "mime_type": "text/javascript"
     },
     {
