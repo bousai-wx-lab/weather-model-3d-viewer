@@ -1,4 +1,4 @@
-import { flightRenderer } from './volume-flight-render.js?v=flight-solid-1';
+import { flightRenderer } from './volume-flight-render.js?v=flight-mobile-1';
 import { drawAirplane } from './volume-airplane.js?v=flight-course-2';
 import { drawSkyHero } from './volume-sky-hero.js?v=flight-course-2';
 import { drawBird } from './volume-bird.js?v=flight-course-2';
@@ -843,8 +843,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const ground=surfaceHeight(point), z=ground+agl;
     if (bird) {
       const altitude=Number.isFinite(z) ? format(z)+'m' : '—';
-      flightAltitude.textContent=bird.state==='landed' ? '着地　標高'+format(ground)+'m' :
-        '地表から'+format(agl)+'m上空　海抜'+altitude;
+      const landed=bird.state==='landed';
+      flightAltitude.firstElementChild.textContent=landed ? '着地　標高'+format(ground)+'m' :
+        locationLabel.parentNode===padReadings ? '地上高 '+format(agl)+'m' : '地表から'+format(agl)+'m上空';
+      flightAltitude.lastElementChild.textContent=landed ? '' : '　海抜'+altitude;
       // flyStep advances in horizontal km/s, after acceleration and landing flare.
       // Pausing or reaching the map edge stops travel without clearing that momentum.
       const kmh=bird.state==='flying' && !bird.edge ? Math.round(bird.speed*3600) : 0;
@@ -1597,7 +1599,18 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   // Both touch layouts share the pad. Only compact screens swap it for settings.
   const touchControls=matchMedia('(any-pointer: coarse)');
   const compactControls=matchMedia('(any-pointer: coarse) and (max-width: 720px), (any-pointer: coarse) and (max-height: 520px)');
+  // Move the live values themselves so the map and pad never duplicate them.
+  const padReadings=get('flight-readings'), locationLabel=get('location');
+  function placeFlightReadings() {
+    const byPad=bird && compactControls.matches && !displaySettingsOpen();
+    if (Boolean(byPad)===(locationLabel.parentNode===padReadings)) return;
+    if (byPad) padReadings.append(locationLabel,flightAltitude,flightSpeed);
+    else flightModes.before(locationLabel,flightAltitude,flightSpeed);
+    cameraReadoutPending=true;
+    refresh();
+  }
   function updateFlightState() {
+    placeFlightReadings();
     if (bird.destination) lockStatus.textContent=lockMessage();
     if (!touchControls.matches) return;
     let label, hint='';
@@ -1686,6 +1699,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       imagery.cancelPrefetch();
       bird=null;
       delete dialog.dataset.bird;
+      placeFlightReadings();
     }
     if (!closing) {
       cameraChanged();
@@ -1705,46 +1719,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     pauseMenu.showModal();
     updateFlightState();
   }
-  // Inspect a frozen pose without moving the map or changing the controls.
-  const inspection=get('inspection'), inspector=get('inspect-model');
-  const orbit={yaw:0,pitch:0};
-  let showPose,drag;
-  function inspectPose(){
-    if(!inspection.open || !pauseMenu.open || !bird?.pose) return;
-    showPose??=flightRenderer(inspector);
-    showPose(models[avatar.value],bird.pose,orbit);
-  }
-  inspection.ontoggle=()=>{
-    orbit.yaw=orbit.pitch=0;
-    drag=null;
-    inspectPose();
-  };
-  inspector.onpointerdown=e=>{
-    if(e.button!==0 || !e.isPrimary)return;
-    inspector.setPointerCapture(e.pointerId);
-    drag={id:e.pointerId,x:e.clientX,y:e.clientY,...orbit};
-  };
-  inspector.onpointermove=e=>{
-    if(drag?.id!==e.pointerId)return;
-    orbit.yaw=drag.yaw+2*Math.PI*(e.clientX-drag.x)/inspector.clientWidth;
-    orbit.pitch=drag.pitch-Math.PI*(e.clientY-drag.y)/inspector.clientHeight;
-    inspectPose();
-  };
-  inspector.onlostpointercapture=()=>{drag=null;};
-  inspector.onkeydown=e=>{
-    const step=Math.PI/12;
-    if(e.key==='Home')orbit.pitch=orbit.yaw=0;
-    else if(e.key==='ArrowRight')orbit.yaw+=step;
-    else if(e.key==='ArrowLeft')orbit.yaw-=step;
-    else if(e.key==='ArrowUp')orbit.pitch+=step;
-    else if(e.key==='ArrowDown')orbit.pitch-=step;
-    else return;
-    e.preventDefault();
-    inspectPose();
-  };
   function closeFlightMenu() {
     if (!pauseMenu.open) return;
-    inspection.open=false;
     pauseMenu.close();
     get('quality').before(optionsPanel);
   }

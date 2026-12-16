@@ -7,11 +7,11 @@
   <meta name="description" content="気象庁のMSMの3時間予報を、風・降水・雲・湿数の立体地図で見るツール。">
   <meta name="theme-color" content="#101318">
   <title>Weather Model 3D Viewer | Bousai Wx Lab</title>
-  <link rel="stylesheet" href="style.css?v=flight-solid-1">
+  <link rel="stylesheet" href="style.css?v=flight-mobile-1">
   <link rel="icon" href="bousai-wx-lab-icon.png" type="image/png">
   <meta name="referrer" content="no-referrer">
   <link rel="canonical" href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/">
-  <script type="module" src="forecast-3d.js?v=flight-course-2"></script>
+  <script type="module" src="forecast-3d.js?v=flight-mobile-1"></script>
   <script type="module" src="analytics-consent.js?v=2"></script>
 </head>
 <body>
@@ -34,7 +34,7 @@
       <strong id="volume-model" aria-live="polite"></strong>
       <button id="volume-retry" type="button" aria-describedby="volume-graphics-info" hidden>WebGLを再試行</button>
       <span class="tool-forecast-label">初期値 <time id="volume-init"></time></span>
-      <label class="tool-forecast-label">対象日時（JST） <select id="volume-time" disabled></select></label>
+      <label class="tool-forecast-label"><span>対象日時（JST）</span> <select id="volume-time" disabled></select></label>
       <strong id="volume-ft" aria-live="polite"></strong>
       <p id="volume-catalog" role="status" hidden></p>
       <a id="volume-x" href="https://x.com/bousai_wx_lab" target="_blank" rel="noopener noreferrer" aria-label="Bousai Wx Labの公式Xを新しいタブで開く" title="Bousai Wx Lab 公式X"><span aria-hidden="true">𝕏</span></a>
@@ -55,7 +55,7 @@
         <div id="volume-destination" aria-hidden="true" hidden></div>
         <div class="volume-site">
           <strong id="volume-location"></strong>
-          <strong id="volume-flight-altitude" hidden></strong>
+          <strong id="volume-flight-altitude" hidden><span></span><span></span></strong>
           <strong id="volume-flight-speed" hidden></strong>
           <div id="volume-flight-modes" role="status" aria-atomic="true" hidden>
             <span class="flight-gauge">飛行速度 <i aria-hidden="true"></i><strong id="volume-bird-speed"></strong></span>
@@ -81,6 +81,7 @@
       </div>
       <section class="flight-panel" aria-label="飛行操作">
         <div class="flight-info">
+          <div id="volume-flight-readings"></div>
           <label class="flight-quick-speed">飛行速度 <strong id="volume-quick-value"></strong>
             <input id="volume-quick-speed" type="range" min="0" max="100" value="50" step="1" aria-label="飛行速度">
           </label>
@@ -271,12 +272,6 @@
         <h2 id="volume-pause-title">操縦設定</h2>
         <span>一時停止中</span>
       </div>
-      <details id="volume-inspection">
-        <summary>飛行姿勢を360°で見る</summary>
-        <canvas id="volume-inspect-model" width="800" height="600" tabindex="0"
-          aria-label="飛行姿勢。ドラッグまたは矢印キーで回転、Homeキーで元の向きに戻ります。"></canvas>
-        <small>ドラッグまたは矢印キーで回転</small>
-      </details>
       <div id="volume-pause-options"></div>
       <button id="volume-resume" type="button" autofocus>飛行を再開</button>
     </dialog>

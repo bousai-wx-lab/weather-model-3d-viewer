@@ -1244,18 +1244,6 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
 .flight-pause-heading h2 { font-size: 18px; letter-spacing: .04em; }
 .flight-pause-heading span { display: flex; gap: 7px; align-items: center; font-size: 12px; color: var(--accent); }
 .flight-pause-heading span::before { content: ""; height: 11px; width: 3px; border-inline: 3px solid; }
-#volume-inspection { margin: 0 0 12px; border: 1px solid #405766; border-radius: 8px; overflow: hidden; }
-#volume-inspection summary { cursor:pointer; color:#b8eae6; padding:9px 12px; font-weight:650; font-size:13px; }
-#volume-inspection summary:hover { background:#1b3740; }
-#volume-inspection[open] {
-  background: radial-gradient(ellipse at 50% 55%, #7e929f 0, #3c5261 47%, #172a36 78%);
-}
-#volume-inspection canvas {
-  display:block; width:min(100%,42dvh); height:auto; margin:0 auto;
-  cursor: grab; touch-action:none; outline-offset:-3px;
-}
-#volume-inspection canvas:active { cursor:grabbing; }
-#volume-inspection small { display:block; text-align:center; padding:0 6px 9px; color:#deeff5; }
 #volume-flight-pause #volume-flight-options { gap: 10px; }
 #volume-flight-pause .flight-choice { grid-template-columns: 5.5em repeat(3,minmax(0,1fr)); gap: 6px; }
 #volume-flight-pause .flight-choice label, #volume-flight-pause .flight-presets button { min-height: 42px; }
@@ -1460,6 +1448,43 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
   }
   .flight-phone-help { display: block; }
   #volume-dialog[data-bird] #volume-tablet-action { display: none; }
+  /* The full header is available in display settings and on the normal map. */
+  #volume-dialog[data-bird]:not([data-flight-settings]) .volume-head {
+    grid-template-columns: auto minmax(0,1fr) auto auto;
+    grid-template-areas: "flight model ft caption" "flight time time time";
+    column-gap: 5px; row-gap: 1px; padding-block: 4px;
+  }
+  #volume-dialog[data-bird]:not([data-flight-settings]) .volume-head
+    :is(.tool-brand, #analytics-settings, #volume-x, span.tool-forecast-label) { display: none; }
+  #volume-dialog[data-bird]:not([data-flight-settings]) label.tool-forecast-label { display: contents; }
+  #volume-dialog[data-bird]:not([data-flight-settings]) label.tool-forecast-label span {
+    grid-area: caption; font-size: 11px; line-height: 14px;
+  }
+  #volume-dialog[data-bird]:not([data-flight-settings]) :is(#volume-model,#volume-ft) {
+    font-size: 11px; line-height: 14px;
+  }
+  #volume-dialog[data-bird]:not([data-flight-settings]) #volume-time {
+    grid-area: time; min-width: 0; width: 100%; font-size: 12px; min-height: 28px; text-align: center;
+  }
+  #volume-dialog[data-bird] #volume-flight-modes { display: none; }
+  #volume-dialog[data-bird]:not([data-flight-settings]) .volume-site {
+    width: auto; max-width: calc(100% - 12px); display: block;
+  }
+  #volume-dialog[data-bird]:not([data-flight-settings]) .volume-site:has(#volume-lock[hidden]) { display: none; }
+  #volume-dialog[data-bird]:not([data-flight-settings]) #volume-lock {
+    margin: 0; padding: 0; border: 0; font-size: 12px; flex-wrap: wrap; gap: 1px 10px;
+  }
+  #volume-flight-readings {
+    grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0,1fr); container-type: inline-size;
+    line-height: 1.3; font-size: 12px;
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  #volume-flight-readings #volume-location { color: #c1d2de; overflow: hidden; text-overflow: ellipsis; }
+  #volume-flight-readings #volume-flight-altitude { order: 0; }
+  /* Keep height above ground first. Both heights are also in display settings. */
+  @container (max-width: 194px) {
+    #volume-flight-readings #volume-flight-altitude span:last-child { display: none; }
+  }
   #volume-dialog[data-bird] .volume-body {
     grid-template: minmax(0,1fr) clamp(146px,22dvh,174px) / minmax(0,1fr);
   }
@@ -1480,11 +1505,21 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
     display: block; position: sticky; top: 0; z-index: 2; margin-bottom: 6px; width: 100%;
     min-height: 38px; color: var(--accent); background: #182f37; border-color: #437075;
   }
-  .flight-info { display: grid; gap: 4px; width: min(44%,172px); min-width: 120px; font-size: 13px; }
-  .flight-info button { min-height: 40px; padding: 0 10px; touch-action: manipulation; word-break: keep-all; }
+  .flight-info {
+    display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px 6px;
+    flex: 1; max-width: 260px; min-width: 0; font-size: 13px;
+  }
+  .flight-info button { min-height: 40px; padding: 0 2px; touch-action: manipulation; word-break: keep-all; }
   #volume-flight-action { color: #bafffa; font-weight: 650; background: #1b3a42; border-color: #4d8388; }
-  .flight-quick-speed { display: flex; gap: 0 4px; flex-wrap: wrap; align-items: center; justify-content: space-between; min-width: 0; line-height: 1.3; font-size: 12px; }
+  .flight-quick-speed { grid-column: 1 / -1; display: flex; gap: 0 4px; flex-wrap: wrap; align-items: center; justify-content: space-between; min-width: 0; line-height: 1.3; font-size: 12px; }
   #volume-quick-speed { margin: 0; height: 26px; min-width: 0; touch-action: none; }
+  @media (max-width: 359px) {
+    #volume-dialog[data-bird]:not([data-flight-settings]) .volume-head { padding-inline: 4px; column-gap: 3px; }
+    #volume-dialog[data-bird] #volume-bird { min-width: 0; font-size: 12px; padding-inline: 5px; }
+    #volume-dialog[data-bird] #volume-avatar { padding-inline: 2px; font-size: 12px; }
+    #volume-dialog[data-bird]:not([data-flight-settings]) .flight-panel { padding-inline: 6px; gap: 6px; }
+    #volume-flight-readings { font-size: 11px; }
+  }
   @media (orientation: landscape) {
     .volume-head {
       grid-template-columns: auto minmax(0,1fr) auto auto 36px;
@@ -1492,17 +1527,17 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
     }
     #volume-model { justify-self: start; }
     .volume-head .tool-forecast-label { justify-content: center; }
-    /* Keep the active target clear of the readout on short phone screens.
-       The speed gauge and steering choices share a row while locked. */
-    #volume-dialog[data-bird] .volume-site:has(#volume-lock:not([hidden])) {
-      width: min(420px, 100% - 14px); grid-template-columns: minmax(0,1fr) auto;
-      line-height: 1.3; gap: 2px 8px; font-size: 11px;
+    @media (max-width: 519px) {
+      /* The source links wrap to two lines beside the steering column. */
+      #volume-dialog[data-bird] #volume-scale { bottom: 38px; }
     }
-    .volume-site:has(#volume-lock:not([hidden])) #volume-flight-modes {
-      flex-wrap: nowrap; gap: 7px; font-size: 11px; margin-top: 0;
+    @media (min-width: 520px) {
+      #volume-dialog[data-bird]:not([data-flight-settings]) .volume-head {
+        grid-template-columns: minmax(max-content,1fr) auto auto auto minmax(138px,195px);
+        grid-template-areas: "flight model ft caption time";
+      }
+      #volume-dialog[data-bird]:not([data-flight-settings]) #volume-time { min-height: 36px; }
     }
-    .volume-site:has(#volume-lock:not([hidden])) .flight-gauge { flex: 1; gap: 3px; }
-    #volume-lock { font-size: 12px; margin-top: 0; padding-top: 2px; }
     /* Use one stable right column for viewing, steering and settings. */
     .volume-body, #volume-dialog[data-bird] .volume-body {
       grid-template: minmax(0,1fr) / minmax(0,1fr) clamp(190px,25vw,214px);
@@ -1522,18 +1557,25 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
       overflow-y: auto;
       border: 0; border-left: 1px solid #3a5262;
     }
-    .flight-info { flex: none; margin-top: auto; width: 100%; grid-template-columns: 1fr 1fr; gap: 5px; }
-    .flight-quick-speed { grid-column: 1 / -1; }
+    .flight-info { flex: none; margin-top: auto; width: 100%; gap: 5px; }
+    #volume-flight-readings { font-size: 11px; }
     .flight-info button { min-height: 42px; padding: 0 1px; font-size: 12px; }
-    #volume-flight-pad { height: clamp(94px, 100% - 100px, 172px); }
-    /* The browser toolbar and first-visit notice can both take up space.
-       Altitude is still visible on the map in this compact layout. */
-    @container (max-height: 225px) {
+    #volume-flight-pad { height: clamp(94px, 100% - 150px, 172px); }
+    /* Keep the pad within reach on short screens and with browser toolbars. */
+    @container (max-height: 262px) {
       #volume-flight-settings span { display: none; }
       .flight-info { grid-template-columns: minmax(0,1fr) 48px 32px; gap: 3px; }
       .flight-quick-speed { grid-column: auto; font-size: 10px; }
       .flight-info button { min-height: 44px; font-size: 11px; }
       #volume-flight-pad #volume-stick { font-size: 10px; }
+      #volume-flight-pad { height: clamp(94px, 100% - 100px, 150px); }
+    }
+    @container (max-height: 210px) {
+      #volume-flight-readings :is(#volume-location,#volume-flight-speed) { display: none; }
+      #volume-flight-pad { height: clamp(94px, 100% - 72px, 150px); }
+    }
+    @container (max-height: 182px) {
+      #volume-flight-readings { display: none; }
       #volume-flight-pad { height: clamp(94px, 100% - 54px, 150px); }
     }
     @container (max-height: 163px) {

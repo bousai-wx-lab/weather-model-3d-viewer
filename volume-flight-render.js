@@ -253,32 +253,12 @@ export function flightRenderer(canvas) {
       if(previous)paint(...previous);
     });
   }
-  function paint(model,state,orbit){
-    previous=[model,state,orbit];
+  function paint(model,state){
+    previous=[model,state];
     if(gl?.isContextLost())return;
     mesh.reset();
     const pose=model(mesh,state);
-    if(orbit) {
-      pose.yaw+=orbit.yaw;
-      pose.pitch+=orbit.pitch;
-    }
-    const basis=cameraBasis(pose);
-    // Fit a rotated wing tip or a raised hand using projected depth. In
-    // flight keep scale constant across strokes, reserving room for a bank.
-    if(orbit){
-      const v=mesh.vertices;
-      let zoom=pose.zoom*1.12;
-      for(let i=0;i<mesh.vertexCount*10;i+=10){
-        const x=v[i],y=v[i+1],z=v[i+2];
-        const w=1+(basis[1]*x+basis[4]*y+basis[7]*z)/440;
-        const right=Math.abs(basis[0]*x+basis[3]*y+basis[6]*z);
-        const up=Math.abs(basis[2]*x+basis[5]*y+basis[8]*z);
-        zoom=Math.min(zoom,95*w/right,70*w/up);
-      }
-      pose.zoom=zoom;
-      pose.centerX=100;pose.centerY=75;
-    }
-    draw(mesh,basis,pose,orbit?0:state.shadow);
+    draw(mesh,cameraBasis(pose),pose,state.shadow);
   }
   return paint;
 }
