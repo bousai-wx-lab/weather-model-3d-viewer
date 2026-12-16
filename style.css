@@ -1244,6 +1244,18 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
 .flight-pause-heading h2 { font-size: 18px; letter-spacing: .04em; }
 .flight-pause-heading span { display: flex; gap: 7px; align-items: center; font-size: 12px; color: var(--accent); }
 .flight-pause-heading span::before { content: ""; height: 11px; width: 3px; border-inline: 3px solid; }
+#volume-inspection { margin: 0 0 12px; border: 1px solid #405766; border-radius: 8px; overflow: hidden; }
+#volume-inspection summary { cursor:pointer; color:#b8eae6; padding:9px 12px; font-weight:650; font-size:13px; }
+#volume-inspection summary:hover { background:#1b3740; }
+#volume-inspection[open] {
+  background: radial-gradient(ellipse at 50% 55%, #7e929f 0, #3c5261 47%, #172a36 78%);
+}
+#volume-inspection canvas {
+  display:block; width:min(100%,42dvh); height:auto; margin:0 auto;
+  cursor: grab; touch-action:none; outline-offset:-3px;
+}
+#volume-inspection canvas:active { cursor:grabbing; }
+#volume-inspection small { display:block; text-align:center; padding:0 6px 9px; color:#deeff5; }
 #volume-flight-pause #volume-flight-options { gap: 10px; }
 #volume-flight-pause .flight-choice { grid-template-columns: 5.5em repeat(3,minmax(0,1fr)); gap: 6px; }
 #volume-flight-pause .flight-choice label, #volume-flight-pause .flight-presets button { min-height: 42px; }
