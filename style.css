@@ -1282,6 +1282,21 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
   font-variant-numeric: tabular-nums;
 }
 #volume-flight-speed { color: var(--accent); white-space: nowrap; }
+#volume-lock {
+  grid-column: 1 / -1; order: 3; display: flex; align-items: center; gap: 10px;
+  margin-top: 3px; padding-top: 4px; border-top: 1px solid #46606b; font-size: 13px;
+}
+#volume-lock-status { color: var(--accent); }
+#volume-lock-range { font-variant-numeric: tabular-nums; }
+#volume-destination {
+  position: absolute; left: 0; top: 0; pointer-events: none; width: 28px; height: 28px;
+  translate: -50% -50%; border-radius: 50%; border: 2px solid #adfff4;
+  box-shadow: 0 0 0 2px #062c36, inset 0 0 0 2px #062c36, 0 0 12px #83fff777;
+}
+#volume-destination::before {
+  content: ""; position: absolute; inset: 9px; border-radius: 50%; background: #eafffc;
+  box-shadow: 0 0 0 2px #07323a, 0 -15px #a1ffef, 0 15px #a1ffef, 15px 0 #a1ffef, -15px 0 #a1ffef;
+}
 @media (max-width: 960px) {
   #volume-dialog[data-bird] .volume-site { grid-template-columns: minmax(0,auto) auto; }
   #volume-flight-altitude { order: 1; grid-column: 1 / -1; }

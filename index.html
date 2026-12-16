@@ -7,11 +7,11 @@
   <meta name="description" content="気象庁のMSMの3時間予報を、風・降水・雲・湿数の立体地図で見るツール。">
   <meta name="theme-color" content="#101318">
   <title>Weather Model 3D Viewer | Bousai Wx Lab</title>
-  <link rel="stylesheet" href="style.css?v=flight-throttle-1">
+  <link rel="stylesheet" href="style.css?v=flight-lock-1">
   <link rel="icon" href="bousai-wx-lab-icon.png" type="image/png">
   <meta name="referrer" content="no-referrer">
   <link rel="canonical" href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/">
-  <script type="module" src="forecast-3d.js?v=flight-throttle-2"></script>
+  <script type="module" src="forecast-3d.js?v=flight-lock-1"></script>
   <script type="module" src="analytics-consent.js?v=2"></script>
 </head>
 <body>
@@ -52,6 +52,7 @@
         <canvas id="volume-canvas" tabindex="0" aria-label="気象の立体地図。ホイールで前後に進み、ドラッグで移動、Shift＋ドラッグで見回せます。"></canvas>
         <div id="volume-names" aria-label="地図上の地名"></div>
         <canvas id="volume-bird-model" width="600" height="450" aria-hidden="true" hidden></canvas>
+        <div id="volume-destination" aria-hidden="true" hidden></div>
         <div class="volume-site">
           <strong id="volume-location"></strong>
           <strong id="volume-flight-altitude" hidden></strong>
@@ -62,13 +63,15 @@
             <span>旋回 <strong id="volume-turn-mode"></strong></span>
             <span>上下 <strong id="volume-pitch-mode"></strong></span>
           </div>
+          <div id="volume-lock" hidden><strong id="volume-lock-status" role="status"></strong><span id="volume-lock-range"></span></div>
         </div>
         <div id="volume-message" role="status" hidden></div>
         <div id="volume-scale"></div>
         <div class="flight-guide">
           <b>マウス移動</b><span>上下で昇降　左右で旋回</span>
           <b>ホイール</b><span>前へ 加速　手前へ 減速</span>
-          <b>左クリック</b><span>一時停止・操縦設定</span>
+          <b>左クリック</b><span id="volume-lock-guide">地点にロックオン</span>
+          <b>右クリック</b><span>一時停止・操縦設定</span>
           <span class="flight-launch"><b>離陸</b>　左クリック</span>
         </div>
         <div class="volume-credit"><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a><span id="volume-labels-credit" hidden> · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a></span></div>
@@ -129,7 +132,7 @@
         <section class="volume-control-section" aria-labelledby="volume-view-heading">
           <h3 id="volume-view-heading">視点</h3>
           <div id="volume-bird-help" hidden>
-            <span class="bird-mouse">中央で直進。地図の外で一時停止し、戻ると再開します。</span>
+            <span class="bird-mouse">中央で直進。左クリックで目的地を指定し、もう一度左クリックで解除します。地図の外で一時停止し、戻ると再開します。</span>
             <span class="bird-touch">指を離すとその向きで直進します。地図をタップして一時停止・操縦設定。</span>
             <span class="flight-phone-help">パッド中央の「水平」で水平飛行に戻ります。</span>
             <span id="volume-bird-status" role="status" hidden></span>
@@ -229,7 +232,8 @@
         </details>
         <details><summary>操作・データの読み方</summary>
           <p>ホイールで視線に沿って前進・後退します。上空では大きく進み、地面に近づくほどゆっくり進みます。「真下」での下降は、ひと刻みで地表からの高さの約2割、最大25 kmが目安です。地面をドラッグすると、地表からの高さを保ちながら、つかんだ地点が指やポインターに付いてきます。空をドラッグすると同じ対地高度で移動します。Shift＋ドラッグで見回せます。タッチは1本指で移動、2本指で拡大・縮小します。矢印キーまたはW・A・S・Dでも移動できます。地面をダブルクリックすると、その地点の同じ対地高度へ移動します。</p>
-          <p>「飛行モード」ではワシ・飛行機・ヒーローを選べます。地図の上側で上昇、下側で下降、左右で旋回します。マウスを中央に戻すと直進します。飛行中に地図を左クリックまたはタップすると、一時停止して操縦設定を開きます。「飛行を再開」で戻れます。着地後は地図を左クリックまたはタップして離陸します。</p>
+          <p>「飛行モード」ではワシ・飛行機・ヒーローを選べます。地図の上側で上昇、下側で下降、左右で旋回します。マウスを中央に戻すと直進します。飛行中に地図を右クリックまたはタップすると、一時停止して操縦設定を開きます。「飛行を再開」で戻れます。着地後は地図を左クリックまたはタップして離陸します。</p>
+          <p>PCで飛行中に地表や海面を左クリックすると、その地点にロックオンして上空へ向かいます。目印と残りの距離が表示され、マウスを動かしても進路は変わりません。地図のどこかをもう一度左クリックするか、目的地の上空を通過すると手動操縦に戻ります。ロックオン中もホイールで速度を変えられます。</p>
           <p>飛行中はホイールを前に回すと加速し、手前に回すと減速します。標準からは同じ方向に2目盛りで高速または低速に届きます。スライダーで細かく調整したり、「低速」「標準」「高速」を直接選んだりできます。飛行速度の％は低速から高速までの設定位置です。0%でも低速で飛びます。実際の対地速度は高度などで変わり、km/hで表示されます。</p>
           <p>反応速度は「遅め」「標準」「速め」から選べます。「遅め」では昇降や旋回がゆっくり始まります。「左右の旋回」は1秒間に向きを変える角度の上限、「上下の角度」は画面の水平線を基準に昇降するときの角度の上限です。高さの倍率や速度によっては上限に届かないこともあります。4項目とも初めは「標準」で、変更はこのブラウザーに保存されます。</p>
           <p class="flight-phone-help">スマホでは操縦パッドでも飛べます。中央から離すほど大きく舵を切れます。指を離すとそのときの方角と角度で直進し、パッド中央の「水平」で水平飛行に戻ります。飛行中もパッド脇のスライダーで速度を変えられます。</p>

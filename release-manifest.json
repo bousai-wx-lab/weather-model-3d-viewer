@@ -1,7 +1,7 @@
 {
   "tool_slug": "weather-model-3d-viewer",
   "generator": "Weather Model 3D Viewer release inventory",
-  "generated_at": "2026-12-16T02:41:19.072521+00:00",
+  "generated_at": "2026-12-16T02:57:13.614501+00:00",
   "files": [
     {
       "path": ".github/workflows/privacy-gate.yml",
@@ -71,8 +71,8 @@
     },
     {
       "path": "forecast-3d.js",
-      "bytes": 3512,
-      "sha256": "de9369e4406b4f007e0cfd5996e46250945007aa2c0ee1fac2dda454593936ae",
+      "bytes": 3508,
+      "sha256": "da1cfdb53e10639800f4a3d0e88c36beedb3bed30795688b7018dd535b940b69",
       "mime_type": "text/javascript"
     },
     {
@@ -95,8 +95,8 @@
     },
     {
       "path": "index.html",
-      "bytes": 27463,
-      "sha256": "7a2d8c4b9d4bbdc994a941a45658b9698b1f932ad14b021137f081e542ea1fa8",
+      "bytes": 28279,
+      "sha256": "79e6e2823e6651caa341c58a3f6e0f979c7b79efd333faf940d6cdea69d5b365",
       "mime_type": "text/html"
     },
     {
@@ -185,8 +185,8 @@
     },
     {
       "path": "style.css",
-      "bytes": 89969,
-      "sha256": "8449cab4f7e5cb7ae25834abfa8dc0690007d4f0a0e01849931c0e2b9d78269d",
+      "bytes": 90736,
+      "sha256": "9d2b1133a8cbab7c63cf630daf8db7e7bd52e3390e4765eb16fd9a62738ebf71",
       "mime_type": "text/css"
     },
     {
@@ -317,8 +317,8 @@
     },
     {
       "path": "volume-viewer.js",
-      "bytes": 95405,
-      "sha256": "f543a1645b948581a6c698fa7d93300ae2906ce8329cc30406124c52f1c450ad",
+      "bytes": 102113,
+      "sha256": "adecf3db79979d9c4c1c16284cab4ce122b3b3bfbdf241b240647e300feb6f1c",
       "mime_type": "text/javascript"
     },
     {
