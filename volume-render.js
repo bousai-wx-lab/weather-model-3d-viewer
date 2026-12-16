@@ -1,8 +1,8 @@
 import { cloudSpace, cloudSpaceGLSL, opticalLayers } from './volume-cloud-space.js?v=lean-ft3-1';
-import { cloudProjection, coverGLSL } from './volume-reprojection.js?v=flight-scenery-1';
+import { cloudProjection, coverGLSL } from './volume-reprojection.js?v=reuse-1';
 import { cloudScheduler } from './volume-gpu.js?v=flight-smooth-1';
-import { gradientDirections } from './volume-clouds.js?v=lean-ft3-1';
-import { camera } from './volume-ground-cpu.js?v=cloud-steady-v15';
+import { gradientDirections } from './volume-clouds.js?v=reuse-1';
+import { camera } from './volume-ground-cpu.js?v=reuse-1';
 import { horizontalThreshold, windDrawStride, windStride } from './volume-wind-colors.js?v=lean-ft3-1';
 import { atHeight, cameraPosition, clamp, earthRadius, freezingPolygon, KM_LAT, kmLongitude, rainSource, windNode, windStep } from './volume-data.js?v=lean-ft3-1';
 
@@ -855,9 +855,16 @@ function createRenderer(gl,notify) {
   const corners=gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER,corners);
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([0,-1,0,1,1,-1,1,1]),gl.STATIC_DRAW);
-  let lineBuffer, groundReady=false;
+  let groundReady=false;
+  const lineBuffers=new Map();
   const lineCorners=[0,-1,0,1,1,-1,1,-1,0,1,1,1];
-  function drawGroundLines(segments,color,width,opacity,view) {
+  function releaseGroundLines(layer) {
+    const batch=lineBuffers.get(layer);
+    if (!batch) return;
+    gl.deleteBuffer(batch.buffer);
+    lineBuffers.delete(layer);
+  }
+  function drawGroundLines(segments,color,width,opacity,view,layer) {
     if (!groundReady || !segments?.length || !(width>0 && opacity>0)) return;
     const count=segments.length/6;
     const start=attrs[0], end=ribbonAttrs[4], corner=ribbonAttrs[6];
@@ -871,25 +878,32 @@ function createRenderer(gl,notify) {
     gl.uniform2f(uniforms.clip,view.distance,view.near);
     gl.uniform3f(linePixel,2/canvas.clientWidth,-2/canvas.clientHeight,canvas.clientWidth/canvas.width);
     for (const i of attrs) gl.disableVertexAttribArray(i);
-    lineBuffer ??=gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER,lineBuffer);
-    if (instanced) {
-      gl.bufferData(gl.ARRAY_BUFFER,segments,gl.STREAM_DRAW);
-      divisor(start,1);
-      divisor(end,1);
-    } else {
-      // WebGL 1 without ANGLE_instanced_arrays still needs wide strokes.
-      const vertices=new Float32Array(count*48);
-      let at=0;
-      for (let i=0;i<segments.length;i+=6) {
-        for (let j=0;j<12;j+=2) {
-          for (let k=0;k<6;k++) vertices[at++]=segments[i+k];
-          vertices[at++]=lineCorners[j];
-          vertices[at++]=lineCorners[j+1];
+    // Each overlay produces a new array only when its projection changes.
+    // Keep both layers resident while weather and stroke styles animate.
+    let batch=lineBuffers.get(layer);
+    if (!batch) {
+      batch={buffer:gl.createBuffer()};
+      lineBuffers.set(layer,batch);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER,batch.buffer);
+    if (batch.segments!==segments) {
+      let vertices=segments;
+      if (!instanced) {
+        // WebGL 1 without ANGLE_instanced_arrays still needs wide strokes.
+        vertices=new Float32Array(count*48);
+        let at=0;
+        for (let i=0;i<segments.length;i+=6) {
+          for (let j=0;j<12;j+=2) {
+            for (let k=0;k<6;k++) vertices[at++]=segments[i+k];
+            vertices[at++]=lineCorners[j];
+            vertices[at++]=lineCorners[j+1];
+          }
         }
       }
       gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.STREAM_DRAW);
+      batch.segments=segments;
     }
+    if (instanced) { divisor(start,1); divisor(end,1); }
     const stride=instanced ? 24 : 32;
     gl.enableVertexAttribArray(start);
     gl.enableVertexAttribArray(end);
@@ -1008,6 +1022,7 @@ function createRenderer(gl,notify) {
     // the small shadow grid for later sunlight changes, including night to day.
     // A lost context rebuilds from the native inputs, never from a partial upload.
     overview.shadow ??= opticalLayers(overview);
+    overview.afterUpload?.();
     overview.volume=overview.shape=overview.bounds=overview.weather=null;
     overview.space=overview.detail=overview.guide=null;
     overview.amount=overview.cuts=overview.cirrus=overview.streets=overview.motifs=null;
@@ -1224,7 +1239,7 @@ function createRenderer(gl,notify) {
     releaseSpares();
     [buffers,spareBuffers]=[spareBuffers,buffers];
     [textures,spareTextures]=[spareTextures,textures];
-    if (close && lineBuffer) { gl.deleteBuffer(lineBuffer); lineBuffer=null; }
+    if (close) for (const layer of lineBuffers.keys()) releaseGroundLines(layer);
     cloudKey=null;
     notify('');
     if (close) {
@@ -1582,7 +1597,7 @@ function createRenderer(gl,notify) {
     groundReady=true;
     return refiningClouds || blending || pendingMaps.size>0;
   }
-  return { clear, upload, render, setBasemap, drawGroundLines, busy:scheduler.busy,
+  return { clear, upload, render, setBasemap, drawGroundLines, releaseGroundLines, busy:scheduler.busy,
     maxTextureSize:gl.getParameter(gl.MAX_TEXTURE_SIZE) };
 }
 

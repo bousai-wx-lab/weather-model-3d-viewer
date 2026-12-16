@@ -1,7 +1,7 @@
 import { RASTER_ROOT, RASTER_STYLES, visibleTiles, drawRasterTile, xIndex, yIndex } from './basemap.js?v=volume-ground-2';
-import { drawContour, pressureFeatures } from './overlays.js?v=contour-settings';
-import { camera } from './volume-ground-cpu.js?v=cloud-steady-v15';
-import { cameraPosition, clamp, earthRadius, KM_LAT } from './volume-data.js?v=volume-ground-2';
+import { drawContour, pressureFeatures } from './overlays.js?v=reuse-1';
+import { camera } from './volume-ground-cpu.js?v=reuse-1';
+import { cameraPosition, clamp, earthRadius, KM_LAT } from './volume-data.js?v=lean-ft3-1';
 
 const radians=Math.PI/180;
 const longitudeDelta=(a,b)=>((b-a+540)%360)-180;
@@ -127,7 +127,8 @@ export function groundLineOpacity(pitch) {
 }
 
 export function createGroundLineOverlay(canvas,heightAt) {
-  let source,lines,pose,segments;
+  const layer=Symbol();
+  let source,lines,pose,segments,release;
   let heights=new WeakMap();
   function heightOf(point) {
     if (!heights.has(point)) {
@@ -138,6 +139,8 @@ export function createGroundLineOverlay(canvas,heightAt) {
   }
   return {
     hide() {
+      release?.(layer);
+      release=null;
       source=lines=pose=segments=null;
       heights=new WeakMap();
     },
@@ -160,7 +163,11 @@ export function createGroundLineOverlay(canvas,heightAt) {
         segments=lineSegments(lines,view,width,height,heightOf,heightAt);
         pose=nextPose;
       }
-      graphics.drawGroundLines(segments,color,lineWidth,opacity,view);
+      if (release!==graphics.releaseGroundLines) {
+        release?.(layer);
+        release=graphics.releaseGroundLines;
+      }
+      graphics.drawGroundLines(segments,color,lineWidth,opacity,view,layer);
     },
   };
 }
@@ -234,6 +241,21 @@ function flightTiles(map,z,heading) {
   let base;
   do { base=visibleTiles(map,--zoom); } while (base.length>88 && zoom>RASTER_STYLES.aerial.min);
   return {base,sharp:ranked.slice(0,Math.min(96,160-base.length)),zoom};
+}
+
+// Prioritize the ground near the eye and ahead of it. At nadir all
+// directions have equal weight. Only reorder outstanding requests.
+function orderAerialTiles(tiles,map,view) {
+  const [x,y]=map.pixel(cameraPosition(view).point);
+  const forward=Math.cos(view.pitch);
+  const east=-Math.sin(view.yaw)*forward,south=-Math.cos(view.yaw)*forward;
+  const scores=new Map();
+  for (const tile of tiles) {
+    const [cx,cy]=map.pixel([(tile.west+tile.east)/2,(tile.north+tile.south)/2]);
+    const dx=cx-x,dy=cy-y;
+    scores.set(tile,Math.hypot(dx,dy)-.4*(dx*east+dy*south));
+  }
+  tiles.sort((a,b)=>scores.get(a)-scores.get(b));
 }
 
 // Keep original decoded tiles, so repeated camera moves never resample a
@@ -315,7 +337,7 @@ export function createGroundImagery() {
       else ahead.set(key,{image,source:tile});
     },detailed ? 2 : 1);
   }
-  async function paint(map,style,ctx,signal,changed,heading) {
+  async function paint(map,style,ctx,signal,changed,heading,view) {
     let source=RASTER_STYLES[style];
     if (!source) return false;
     if (style==='terrain' && map.zoom<4) source=RASTER_STYLES.shade;
@@ -403,6 +425,7 @@ export function createGroundImagery() {
       }
       missing.push(...coarse.slice(i));
     }
+    if (!detailed && style==='aerial' && view && missing.length>1) orderAerialTiles(missing,map,view);
     if (missing.length) await afterSceneBuild();
     await visitTiles(missing,signal,async tile=>{
       const key=prefix+tile.key;

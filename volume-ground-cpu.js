@@ -1,6 +1,6 @@
 // Terrain is a triangle list but its grid shares both vertices and angles.
 // Keep the index with the immutable mesh, never with the active forecast.
-import { clamp, earthRadius, KM_LAT } from './volume-data.js?v=camera-height';
+import { clamp, earthRadius, KM_LAT } from './volume-data.js?v=lean-ft3-1';
 
 const radians=Math.PI/180;
 const terrainIndices=new WeakMap();

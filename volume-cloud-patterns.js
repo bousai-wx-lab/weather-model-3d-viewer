@@ -1,6 +1,6 @@
 // Satellite-pattern candidates. Areas, tops and bases come from the forecast;
 // these scores only change structure inside a diagnosed layer.
-import { equivalentPotentialTemperatureAt, gridSample } from './layers.js?v=satellite-forms';
+import { equivalentPotentialTemperatureAt, gridSample } from './layers.js?v=gsm-native-times';
 
 const ramp=(x,a,b)=>Number.isFinite(x) ? Math.max(0,Math.min(1,(x-a)/(b-a))) : 0;
 const theta=p=>(p.temperature+273.15)*(1000/p.pressure)**.286;

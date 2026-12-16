@@ -1,5 +1,5 @@
-import { latitude, longitude, readCoastTile, xIndex, yIndex } from './basemap.js?v=3d-japan-coast';
-import { cameraPosition, groundIntersection, KM_LAT, kmLongitude } from './volume-data.js?v=camera-height';
+import { latitude, longitude, readCoastTile, xIndex, yIndex } from './basemap.js?v=volume-ground-2';
+import { cameraPosition, groundIntersection, KM_LAT, kmLongitude } from './volume-data.js?v=lean-ft3-1';
 
 const tileLimit=48, cacheLimit=160, requestsInFlight=6;
 const tolerance=1e-7;

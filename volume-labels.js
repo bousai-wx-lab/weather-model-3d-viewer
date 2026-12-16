@@ -1,6 +1,6 @@
 import { Protobuf, decodeGeometry, latitude, longitude, visibleTiles } from './basemap.js?v=volume-ground-2';
 import { clamp, earthRadius } from './volume-data.js?v=lean-ft3-1';
-import { fetchTile, visitTiles } from './volume-ground.js?v=flight-scenery-1';
+import { fetchTile, visitTiles } from './volume-ground.js?v=reuse-1';
 
 const decoder=new TextDecoder();
 const cache=new Map();

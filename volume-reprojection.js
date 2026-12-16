@@ -1,7 +1,7 @@
 // Project each current ray into the same geographic volume at every pose.
 // No screen history: newly revealed and overlapping directions use the same
 // samples, including the ray shown immediately after the gesture ends.
-import { earthRadius, KM_LAT } from './volume-data.js?v=ground-precipitation';
+import { earthRadius, KM_LAT } from './volume-data.js?v=lean-ft3-1';
 
 const rad=Math.PI/180;
 const vertex=`

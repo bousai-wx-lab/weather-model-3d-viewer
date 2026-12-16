@@ -1,8 +1,8 @@
 // Software rendering uses one camera and one resolution for every pose.
 import { clamp } from './volume-data.js?v=lean-ft3-1';
-import { drawCanvasWeather } from './volume-render.js?v=lean-ft3-1';
-import { camera, paintMesh } from './volume-ground-cpu.js?v=cloud-steady-v15';
-import { paintClouds } from './volume-cloud-cpu.js?v=cloud-profiles-v22';
+import { drawCanvasWeather } from './volume-render.js?v=reuse-1';
+import { camera, paintMesh } from './volume-ground-cpu.js?v=reuse-1';
+import { paintClouds } from './volume-cloud-cpu.js?v=reuse-1';
 
 export function canvasGraphics(canvas) {
   // Keep input handlers on the original canvas, including after a WebGL loss.
@@ -95,6 +95,7 @@ export function canvasGraphics(canvas) {
       surface.width=w; surface.height=h;
     }
     if (!grid || !bands?.length) {
+      if (cloud) cloud.key=cloud.field=null;
       ctx.clearRect(0,0,w,h);
       return false;
     }

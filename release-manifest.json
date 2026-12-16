@@ -1,7 +1,7 @@
 {
   "tool_slug": "weather-model-3d-viewer",
   "generator": "Weather Model 3D Viewer release inventory",
-  "generated_at": "2026-12-16T11:52:20.874608+00:00",
+  "generated_at": "2026-12-16T12:19:55.388393+00:00",
   "files": [
     {
       "path": ".github/workflows/privacy-gate.yml",
@@ -47,8 +47,8 @@
     },
     {
       "path": "archive.js",
-      "bytes": 72866,
-      "sha256": "7b43190819b30dc052be5446e694a3b48504e49d1d9169f265342a7ebdc28cfe",
+      "bytes": 73436,
+      "sha256": "0a09c28cc7afa9dc7998789bac4a592eb4db9821448ba8ae74f928dfd160a8b4",
       "mime_type": "text/javascript"
     },
     {
@@ -71,8 +71,8 @@
     },
     {
       "path": "forecast-3d.js",
-      "bytes": 3592,
-      "sha256": "f07b34b2981c53228cc2cdfbbced5d73f7ed6f641a80c8e8b77f1b54337fe3ee",
+      "bytes": 4070,
+      "sha256": "80d0e25b2e8cdbbfbbd11f90c066991010c72f1d88268ba28db881e455d4294c",
       "mime_type": "text/javascript"
     },
     {
@@ -89,14 +89,14 @@
     },
     {
       "path": "index-grid.js",
-      "bytes": 3501,
-      "sha256": "37f98259c9bf67ef229979f9b4fc3e654b768f04dfbb44f89ecc8ce5611e0010",
+      "bytes": 3510,
+      "sha256": "f66922f8d93d503b9146f54decd7a479bf53fbc2710a8ad988d7f83a3bf4f018",
       "mime_type": "text/javascript"
     },
     {
       "path": "index.html",
-      "bytes": 31180,
-      "sha256": "b18ea8bd68e9fab4cc743b05a49f1a9ce3485f42c4bfa6108b9167dbfb8cd3e6",
+      "bytes": 31366,
+      "sha256": "1199d8958d9b02503d49e178b8080304beb132e60211b862868641b0b29bc150",
       "mime_type": "text/html"
     },
     {
@@ -131,14 +131,14 @@
     },
     {
       "path": "om-codec/worker.js",
-      "bytes": 14841,
-      "sha256": "72f40d32abab5e2cd278b05e45798bedc59ce4193291bed0f32b7833044e0b02",
+      "bytes": 14843,
+      "sha256": "33ce20bfd8c74e0f0d324b6f6d2a4b99913cf934baea3847c881c805595a3e1b",
       "mime_type": "text/javascript"
     },
     {
       "path": "overlays.js",
-      "bytes": 63267,
-      "sha256": "9e0b8c0b275a15e63c1ff104d8d25094ce42c2e431d6d9efd6ae284cf73dc804",
+      "bytes": 63269,
+      "sha256": "53d0d300ea7cf2a707e7b9567e1d2d8ed11cb3702121512d33c78fa14678332d",
       "mime_type": "text/javascript"
     },
     {
@@ -215,20 +215,20 @@
     },
     {
       "path": "volume-canvas.js",
-      "bytes": 6975,
-      "sha256": "4b400f57ee80c7ec7db97bfa7a56f261734327287bc4abb3a5abc2ef42028064",
+      "bytes": 6997,
+      "sha256": "192c5d2dad0310b9c2c87431f3ca5d227e1ad0e1846516df43e34bfb84fdd4f1",
       "mime_type": "text/javascript"
     },
     {
       "path": "volume-cloud-cpu.js",
-      "bytes": 17645,
-      "sha256": "027150ab7ceae81de9fa099aee659fbf4eb6747b1d58faab346c43a5e4e579f1",
+      "bytes": 17642,
+      "sha256": "3fd6259c235fa7f83c0a637c552145727ed1c5cb6da573dd263b7487bedea9bd",
       "mime_type": "text/javascript"
     },
     {
       "path": "volume-cloud-patterns.js",
-      "bytes": 19723,
-      "sha256": "3d991bc24fb47d63b956272297a70f59cc07635211c508573164c330a15373f6",
+      "bytes": 19724,
+      "sha256": "d29f213068fdb86383eb554f60c480fca92119b426b314b04c08b79b4b8a830a",
       "mime_type": "text/javascript"
     },
     {
@@ -239,20 +239,20 @@
     },
     {
       "path": "volume-cloud-worker.js",
-      "bytes": 2190,
-      "sha256": "7af508ebbffd71f7308d0276b03220c77e4fbe2c411ba756127ba82f5d31d5ac",
+      "bytes": 6227,
+      "sha256": "03300b4fe9e23b0bac0e5e0a87692e05fc2919d289d310215d1ca9e099502c18",
       "mime_type": "text/javascript"
     },
     {
       "path": "volume-clouds.js",
-      "bytes": 60060,
-      "sha256": "a25f801694f46c9233eec65052a9838021e4eff2323c32add928809e7c0b4b08",
+      "bytes": 60049,
+      "sha256": "03e77773863c705a18d53718a18c5bfdc886f2da58eb3a26bbc43f31a0154646",
       "mime_type": "text/javascript"
     },
     {
       "path": "volume-coast.js",
-      "bytes": 14086,
-      "sha256": "12934dd0c4d074f8f98fe214ae01d39ae9c63c7ccb0960613b856ef16274253b",
+      "bytes": 14084,
+      "sha256": "0ee0f26f56573c79e31412a0623707f57f356f77d0f10adf33e738f71d5c610d",
       "mime_type": "text/javascript"
     },
     {
@@ -263,8 +263,8 @@
     },
     {
       "path": "volume-density.js",
-      "bytes": 15200,
-      "sha256": "f10ee5340354f4e1c8b14e1ddaa221b6e40af8f2704c29d2293efaced40b9300",
+      "bytes": 15180,
+      "sha256": "541704752a0aef7f7d64bbdca7c1eec87b60479a366519a78cea3077b44418d7",
       "mime_type": "text/javascript"
     },
     {
@@ -287,38 +287,38 @@
     },
     {
       "path": "volume-ground-cpu.js",
-      "bytes": 9254,
-      "sha256": "e8cbd4772ab4105e5c8d63ad453aa6be32330433ffc547b3e33b18d96ebec813",
+      "bytes": 9251,
+      "sha256": "3cfb6fdefbb9434bdcf24d3df0837fb6d5f6b39d5373d688bafb848f4cc69ef7",
       "mime_type": "text/javascript"
     },
     {
       "path": "volume-ground.js",
-      "bytes": 25720,
-      "sha256": "967398acda1d49a5d16aa3919de9dca94265f63965dea3705cc89493be001cff",
+      "bytes": 26648,
+      "sha256": "860f659cf17dceaca7f1de2a2ed15a29036941cade808fb8ad53b57a32a36683",
       "mime_type": "text/javascript"
     },
     {
       "path": "volume-labels.js",
-      "bytes": 10648,
-      "sha256": "e0f4d380e734de73ba4ef4920f4de597212b85431d4a72db6f311ce6f7884b0b",
+      "bytes": 10639,
+      "sha256": "629f26f9b2c138602e6cd838749437b103202f0b59640c0edc37c7e0ffee2479",
       "mime_type": "text/javascript"
     },
     {
       "path": "volume-ray.js",
-      "bytes": 10736,
-      "sha256": "7626c1298f8b4e492b7d1b2b26ddc5d6330de14681bd1bd61bcf427242464677",
+      "bytes": 10726,
+      "sha256": "02e0a3e86828549d934fbc6569bbebdf8c659ae1cc96110d73315e78880846ee",
       "mime_type": "text/javascript"
     },
     {
       "path": "volume-render.js",
-      "bytes": 118292,
-      "sha256": "d1778e73041da270885d4eba74f2503b5a37fa3bd30ca46bdfcc6456bb3919e8",
+      "bytes": 118832,
+      "sha256": "375678562be854594e76add4667d57311472b45cd454a743a51742a922d216a4",
       "mime_type": "text/javascript"
     },
     {
       "path": "volume-reprojection.js",
-      "bytes": 28365,
-      "sha256": "c6561b084b7cd7b25b3cf4a8d2a6548371a8b90488c62229a2ca817384fa8534",
+      "bytes": 28355,
+      "sha256": "a7acc3189eaf9de7c5af8b4ff4de81d385d1b352acaa48667e02e6f4e8acb13e",
       "mime_type": "text/javascript"
     },
     {
@@ -329,8 +329,8 @@
     },
     {
       "path": "volume-viewer.js",
-      "bytes": 129052,
-      "sha256": "c13220bae6f1e626c25f9e3054f34c01fa67bda83c751f27b10de6fbedbdbded",
+      "bytes": 134457,
+      "sha256": "6f1a5a43aff4434e9d11c7c3ee0af87fb13313911500cf5074dd58143b7d6fa7",
       "mime_type": "text/javascript"
     },
     {

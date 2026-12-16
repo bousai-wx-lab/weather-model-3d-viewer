@@ -1,5 +1,5 @@
-import { createVolumeViewer } from './volume-viewer.js?v=lean-ft3-1';
-import { msmFT3Catalog, loadMSMFT3, msmFT3Phase, msmFT3Clouds } from './archive.js?v=msm-feed-1';
+import { createVolumeViewer } from './volume-viewer.js?v=reuse-1';
+import { msmFT3Catalog, loadMSMFT3, msmFT3Phase, msmFT3Clouds } from './archive.js?v=reuse-1';
 import { municipalityAt, loadAmedasStations } from './geography.js?v=1';
 
 const panel = document.querySelector('#volume-dialog');
@@ -49,7 +49,10 @@ function showSlots(slots, complete) {
   if (!complete && !slots.length) return;
   const sorted = slots.slice().sort((a, b) => b.end.localeCompare(a.end));
   byTime = new Map(sorted.map(slot => [slot.end, slot]));
-  time.replaceChildren(...sorted.map(({ end }) => new Option(formatTime(end), end)));
+  // The early and final snapshots often contain the same times.
+  if (time.length!==sorted.length || sorted.some(({end},i)=>time.options[i].value!==end)) {
+    time.replaceChildren(...sorted.map(({ end }) => new Option(formatTime(end), end)));
+  }
   // The first list can lag behind the source. Follow newly confirmed slots
   // only during startup, never after an explicit selection or on a refresh.
   if (!followNewest && byTime.has(previous)) time.value = previous;
@@ -63,12 +66,21 @@ async function update() {
   if (updating) return;
   updating = true;
   try {
-    geometry ??= await json('boundaries.json');
-    viewer ??= createVolumeViewer(panel,
-      (key, run, end, signal) => loadMSMFT3(run, end, signal),
-      (key, run, end, fields, signal) => msmFT3Phase(run, end, fields, signal, byTime.get(end)?.phase),
-      municipalityAt, geographicNames, loadAmedasStations);
-    const { slots, errors } = await msmFT3Catalog(Date.now(), slots => showSlots(slots, false));
+    // Fetch the catalogue and the coast independently. Keep the newest
+    // partial list if it arrives before the map can accept a selection.
+    let partial;
+    const init=async()=>{
+      geometry ??= await json('boundaries.json');
+      viewer ??= createVolumeViewer(panel,
+        (key, run, end, signal) => loadMSMFT3(run, end, signal),
+        (key, run, end, fields, signal) => msmFT3Phase(run, end, fields, signal, byTime.get(end)?.phase),
+        municipalityAt, geographicNames, loadAmedasStations);
+      if (partial) showSlots(partial,false);
+    };
+    const [, {slots,errors}]=await Promise.all([init(),msmFT3Catalog(Date.now(), slots=>{
+      if (viewer) showSlots(slots,false);
+      else partial=slots;
+    })]);
     showSlots(slots, true);
     status.hidden = slots.length > 0;
     if (!slots.length) status.textContent = errors

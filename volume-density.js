@@ -1,7 +1,7 @@
 // Worker implementation of the cloud field in volume-render.js. Keep the
 // octave coordinates and gradient hash identical across both renderers.
-import { gradientDirections } from './volume-clouds.js?v=cloud-quality-v13';
-import { clamp, KM_LAT } from './volume-data.js?v=cloud-ascent-texture';
+import { gradientDirections } from './volume-clouds.js?v=reuse-1';
+import { clamp, KM_LAT } from './volume-data.js?v=lean-ft3-1';
 
 const radians = Math.PI / 180;
 const mix = (a,b,t) => a + (b-a)*t;

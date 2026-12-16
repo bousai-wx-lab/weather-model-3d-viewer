@@ -1,6 +1,6 @@
-import { MISSING, SHOWALTER_LEVELS, WEATHER_CLOUD_FIELDS, cellIndex, classifyWeather, dewpointDepression, equivalentPotentialTemperature, fieldAt, gridSample, layerFile, relativeVorticity, snowGrid, needsElapsedTime, surfaceMoistureInputs, upperMoistureInputs } from './layers.js?v=cin-ssi';
-import { calculateUpperSnow } from './upper-snow.js?v=surface-icing';
-import { EXTERNAL_MODELS, amountHours, expectedTimes, interpolatesUpper, mixedCadence } from './forecast-models.js?v=partial-gfs';
+import { MISSING, SHOWALTER_LEVELS, WEATHER_CLOUD_FIELDS, cellIndex, classifyWeather, dewpointDepression, equivalentPotentialTemperature, fieldAt, gridSample, layerFile, relativeVorticity, snowGrid, needsElapsedTime, surfaceMoistureInputs, upperMoistureInputs } from './layers.js?v=gsm-native-times';
+import { calculateUpperSnow } from './upper-snow.js?v=section-precipitation-height';
+import { EXTERNAL_MODELS, amountHours, expectedTimes, interpolatesUpper, mixedCadence } from './forecast-models.js';
 
 const SOURCE = 'https://openmeteo.s3.amazonaws.com';
 const HOUR = 3600000;
@@ -347,7 +347,7 @@ function unavailable(model, level, element) {
 function sourceRead(request, signal) {
   signal?.throwIfAborted();
   if (!worker) {
-    worker = new Worker(new URL('./om-codec/worker.js?v=lean-ft3-1', import.meta.url), { type: 'module' });
+    worker = new Worker(new URL('./om-codec/worker.js?v=reuse-1', import.meta.url), { type: 'module' });
     worker.onmessage = ({ data: { id, fields, error } }) => {
       requests.get(id)?.(error ? new Error(error) : null, fields);
     };
@@ -923,7 +923,7 @@ async function readAirGrid(key, upper, names, end) {
 function calculateIndexRows(inputs, kind, parcel, firstRow, lastRow, signal) {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const calculator = new Worker(new URL('./index-grid.js?v=cin-ssi', import.meta.url), { type: 'module' });
+    const calculator = new Worker(new URL('./index-grid.js?v=reuse-1', import.meta.url), { type: 'module' });
     function finish(callback, value) {
       calculator.terminate();
       signal.removeEventListener('abort', abort);
@@ -1026,7 +1026,7 @@ function terrainElevation(key, grid) {
 function calculateSnowFields(input, signal) {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./upper-snow.js?v=surface-icing', import.meta.url), { type: 'module' });
+    const worker = new Worker(new URL('./upper-snow.js?v=section-precipitation-height', import.meta.url), { type: 'module' });
     function finish(callback, result) {
       clearTimeout(timeout);
       signal?.removeEventListener('abort', abort);
@@ -1429,7 +1429,13 @@ async function sha256(bytes) {
   return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
+// A cached frame can be selected again. Reuse only a verified plane
+// bound to that exact immutable input and the same published reference.
+const verifiedPhases = new WeakMap();
 async function preparedPhase(run, end, { surfaceGrid: grid, ground }, phase, selection) {
+  const cached = verifiedPhases.get(ground);
+  if (cached && cached.run === run && cached.end === end && cached.sha256 === phase.sha256 &&
+      cached.inputs === phase.inputs && cached.bytes === phase.bytes) return cached.plane;
   const signal = AbortSignal.any([selection, AbortSignal.timeout(1500)]);
   // The publisher hashes exactly the two quantized surface inputs of the
   // local classifier, in little-endian order, including any missing cells.
@@ -1462,7 +1468,9 @@ async function preparedPhase(run, end, { surfaceGrid: grid, ground }, phase, sel
     if (value > 6 && value !== 255) throw new Error('降水相の値が不正です。');
     values[i] = value === 255 ? MISSING : value;
   }
-  return { precipitation_phase: values };
+  const plane = { precipitation_phase: values };
+  verifiedPhases.set(ground, { run, end, sha256: phase.sha256, inputs: phase.inputs, bytes: phase.bytes, plane });
+  return plane;
 }
 
 export async function msmFT3Phase(run, end, fields, signal, phase) {

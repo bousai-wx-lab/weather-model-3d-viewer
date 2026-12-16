@@ -2,16 +2,16 @@ import { flightRenderer } from './volume-flight-render.js?v=flight-mobile-1';
 import { drawAirplane } from './volume-airplane.js?v=flight-course-2';
 import { drawSkyHero } from './volume-sky-hero.js?v=flight-course-2';
 import { drawBird } from './volume-bird.js?v=flight-course-2';
-import { oceanGrid } from './volume-cloud-patterns.js?v=cloud-profiles-v22';
-import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=lean-ft3-1';
-import { canvasGraphics } from './volume-canvas.js?v=lean-ft3-1';
-import { createPlaceLabels } from './volume-labels.js?v=lean-ft3-1';
-import { groundLineOpacity,createGroundLineOverlay,createGroundImagery,groundMap,loadElevation,pressureOverlay,createSeaMask } from './volume-ground.js?v=flight-scenery-1';
-import { camera } from './volume-ground-cpu.js?v=cloud-steady-v15';
-import { createVolumeCoast } from './volume-coast.js?v=3d-japan-coast';
+import { oceanGrid } from './volume-cloud-patterns.js?v=reuse-1';
+import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=reuse-1';
+import { canvasGraphics } from './volume-canvas.js?v=reuse-1';
+import { createPlaceLabels } from './volume-labels.js?v=reuse-1';
+import { groundLineOpacity,createGroundLineOverlay,createGroundImagery,groundMap,loadElevation,pressureOverlay,createSeaMask } from './volume-ground.js?v=reuse-1';
+import { camera } from './volume-ground-cpu.js?v=reuse-1';
+import { createVolumeCoast } from './volume-coast.js?v=reuse-1';
 import { elementScale, gridSample } from './layers.js?v=gsm-native-times';
 import { atHeight, cameraPosition, clamp, columnAt, groundIntersection, earthRadius, KM_LAT, kmLongitude, sunDirection, volumeGrid } from './volume-data.js?v=lean-ft3-1';
-import { amedasGeometry, baseImage, flightPrecipitation, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=lean-ft3-1';
+import { amedasGeometry, baseImage, flightPrecipitation, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=reuse-1';
 import { createWindColors, horizontalThreshold, tipDefaults, windStride } from './volume-wind-colors.js?v=lean-ft3-1';
 
 const phases = elementScale('precipitation_phase');
@@ -115,7 +115,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   const counts = {};
   const cloudTypes=new Set();
   const windStrata=new Set();
-  let flow=null;
+  let flow=null, windUploadPending=false;
   const windColors=createWindColors(get,()=>{
     layers.wind.verticalColor=get('wind-color-mode').value==='vertical';
     if (grid && layers.wind.on) paintWind();
@@ -165,7 +165,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       if (Number.isFinite(retained)) return retained;
     }
     if (sea) return 0;
-    return data ? gridSample(data.surfaceGrid,point)(data.elevation) : NaN;
+    const base=data ?? scene;
+    return base ? gridSample(base.surfaceGrid,point)(base.elevation) : NaN;
   }
   function surfaceHeight(point) {
     const height=measuredHeight(point);
@@ -233,7 +234,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   }
   function paintGround(band,changes) {
     const {map,image}=band;
-    const showPressure=get('pressure').checked && band.weather;
+    const showPressure=!!data && get('pressure').checked && band.weather;
     const flatten=graphics.software && scene.mapStyle==='aerial';
     if (!showPressure && !flatten) {
       graphics.setBasemap(image,band.index,changes);
@@ -345,7 +346,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       if (previous.length && (photo || band.index<3)) carryFlightMap(ctx,band.map,previous,photo);
       // paint() draws cached original pixels before it awaits missing tiles.
       const heading=photo && scene.detailed && band.index===0 ? view.yaw : null;
-      imagery.paint(band.map,style,ctx,request.signal,rect=>queueGround(band,rect),heading).then(received=>{
+      imagery.paint(band.map,style,ctx,request.signal,rect=>queueGround(band,rect),heading,view).then(received=>{
         if (request.signal.aborted) return;
         band.imageryMissing=!received && style!=='simple'; mapStatus();
       });
@@ -401,6 +402,9 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       if (grid && layers.rain.on && layers.rain.flight) {
         counts.rain=layers.rain.flight.update(view,graphics.upload);
       }
+      // While a frame is queued, keep advancing the model and send only
+      // the latest wind geometry once the renderer can actually draw it.
+      if (windUploadPending && flow && layers.wind.on && !graphics.busy?.()) paintWind();
       const refining=graphics.render(view,grid,layers,rainTime,scene?.bands,data?.overview,
         get('map').value==='aerial',paceUpdates(),lightQuality(),scene?.windPending && flow?.grid,
         scene?.detailed,get('pressure').checked,lightMap() ? 1.4 : 2);
@@ -415,7 +419,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
         const lines=id==='prefectures' ? prefectureLines : coastData.lines(view,canvas.clientWidth,canvas.clientHeight);
         overlay.draw(graphics,view,lines,color.value,width.valueAsNumber,opacity);
       }
-      if (scene) places.draw(view);
+      if (grid && scene) places.draw(view);
       if (bird?.destination) drawDestination();
     }
   }
@@ -580,16 +584,73 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     }
     return oceanMask.cells;
   }
+  // The native frame cache owns the lifetime of these entries (two times).
+  // A reloaded forecast, even with the same label, has a new air object.
+  let cloudFrames=new WeakMap();
+  const cloudWorkerURL=new URL('./volume-cloud-worker.js?v=reuse-1',import.meta.url);
+
+  // Hand off discarded atlas buffers only after WebGL has taken every
+  // texture. The first cloud image never waits for compression.
+  function saveAfterUpload(worker,overview,entry,signal) {
+    let timer;
+    function close() {
+      clearTimeout(timer);
+      signal.removeEventListener('abort',close);
+      worker.terminate();
+      delete overview.afterUpload;
+    }
+    signal.addEventListener('abort',close,{once:true});
+    timer=setTimeout(close,15000);
+    worker.onerror=worker.onmessageerror=close;
+    worker.onmessage=({data})=>{
+      if (data.packed) entry.packed=data.packed;
+      close();
+    };
+    overview.afterUpload=()=>{
+      delete overview.afterUpload;
+      // Shadow and pattern data are still used by the active frame.
+      const buffers=['volume','shape','bounds','weather','guide','detail','amount',
+        'cuts','cirrus','streets','motifs'].map(name=>overview[name].buffer);
+      buffers.push(overview.space.pixels.buffer);
+      try { worker.postMessage({pack:overview},buffers); }
+      catch { close(); }
+    };
+  }
+
+  async function restoreOverview(entry,signal) {
+    const packed=entry.packed;
+    let worker,stop,timer;
+    try {
+      worker=new Worker(cloudWorkerURL,{type:'module'});
+      const reply=new Promise(resolve=>{
+        stop=()=>resolve(null);
+        signal.addEventListener('abort',stop,{once:true});
+        worker.onerror=worker.onmessageerror=stop;
+        worker.onmessage=({data})=>resolve(data.overview);
+      });
+      timer=setTimeout(stop,5000);
+      worker.postMessage({restore:packed});
+      const overview=await reply;
+      if (overview) return overview;
+    } catch { /* A damaged or unsupported cache is just a miss. */ }
+    finally {
+      clearTimeout(timer);
+      if (stop) signal.removeEventListener('abort',stop);
+      worker?.terminate();
+    }
+    if (!signal.aborted) entry.packed=null;
+    return null;
+  }
   // Keep cloud diagnosis and voxel packing off the input/render thread.
   // Give up the worker and its copies immediately on a time change or close.
-  async function prepareOverview(fields,cover,total,totalGrid) {
+  async function prepareOverview(fields,cover,total,totalGrid,entry) {
     const {signal}=controller,model=context.key;
     const {surfaceGrid,upperGrid,levels,elevation,ground,heightFactor,rainHours}=fields;
     const ocean=oceanCells(context.geometry.coast,surfaceGrid);
     if (typeof Worker==='function') {
       let worker,stop;
       try {
-        worker=new Worker(new URL('./volume-cloud-worker.js?v=lean-ft3-1',import.meta.url),{type:'module'});
+        worker=new Worker(cloudWorkerURL,{type:'module'});
         let finished=false;
         const result=new Promise(resolve=>{
           stop=()=>{ finished=true; resolve(null); };
@@ -612,7 +673,14 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
           model,cover,total,totalGrid,ocean,software:!!graphics.software
         }});
         const reply=await result;
-        if (reply && !reply.failed) return reply.overview;
+        if (reply && !reply.failed) {
+          if (reply.overview?.space && !signal.aborted && !graphics.software &&
+              typeof CompressionStream==='function' && typeof DecompressionStream==='function') {
+            saveAfterUpload(worker,reply.overview,entry,signal);
+            worker=null;
+          }
+          return reply.overview;
+        }
       } catch { /* Fall back to the same sliced computation on this thread. */ }
       finally {
         if (stop) signal.removeEventListener('abort',stop);
@@ -631,9 +699,25 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       const {signal}=controller;
       // Retain the small native cloud-cover grids for software recovery,
       // even if the full resolution textures have already left JS memory.
-      const inputs=fields.cloudInputs ?? await context.loadClouds(time.value,fields.surfaceGrid,signal);
+      let entry=cloudFrames.get(fields.air);
+      if (!entry || entry.run!==fields.run || entry.end!==fields.end || entry.ground!==fields.ground) {
+        entry={run:fields.run,end:fields.end,ground:fields.ground};
+        cloudFrames.set(fields.air,entry);
+      }
+      const inputs=entry.inputs ?? await context.loadClouds(time.value,fields.surfaceGrid,signal);
       if (signal.aborted || data!==fields || !dialog.open) return;
-      fields.cloudInputs=inputs;
+      entry.inputs=inputs;
+      if (entry.packed && !graphics.software) {
+        const restored=await restoreOverview(entry,signal);
+        if (signal.aborted || data!==fields || !dialog.open) return;
+        if (restored) {
+          fields.missingCover=entry.missingCover;
+          fields.overview=restored;
+          fields.cloudStatus='ready';
+          buildLayer('clouds'); readout(); legend(); refresh();
+          return;
+        }
+      }
       const {layers:raw,total,totalGrid}=inputs;
       const cover={};
       fields.missingCover=[];
@@ -643,7 +727,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
           cover[key]=Float32Array.from(values,v=>v>=0 && v<=100 ? v : NaN);
         } else fields.missingCover.push(['下層','中層','上層'][i]);
       }
-      const overview=await prepareOverview(fields,cover,total,totalGrid);
+      entry.missingCover=fields.missingCover;
+      const overview=await prepareOverview(fields,cover,total,totalGrid,entry);
       if (signal.aborted || data!==fields || !dialog.open) return;
       fields.overview=overview;
       if (!fields.overview && !Object.keys(cover).length) throw new Error('missing cover');
@@ -709,6 +794,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   }
   function paintWind() {
     if (!flow) return;
+    windUploadPending=!!graphics.busy?.();
+    if (windUploadPending) { refresh(); return; }
     const vertices=windColors.colorLines(flow.lines,!graphics.software);
     graphics.upload('wind',vertices,modes.wind);
     if (layers.wind.verticalFlow) graphics.upload('windMotion',flow.motion,'POINTS');
@@ -838,7 +925,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   updateLineSpeed();
   verticalFlow.onchange=()=>{
     layers.wind.verticalFlow=verticalFlow.checked;
-    if (layers.wind.verticalFlow && flow) graphics.upload('windMotion',flow.motion,'POINTS');
+    if (layers.wind.verticalFlow && flow) paintWind();
     tipColors.hidden=!verticalFlow.checked;
     legend(); refresh();
   };
@@ -957,7 +1044,13 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       cameraReadoutPending=true;
     }
   }
-  function prepareBand(target,index,g,size,weather,inner,previousDem,world=false) {
+  // Terrain samplers and photo coordinates can survive several forecasts.
+  // Keep them independent of the closures over a specific weather column.
+  function footprint({lon,lat,kx,nx,ny,step}) {
+    return {lon,lat,kx,nx,ny,step};
+  }
+  function prepareBand(target,index,weatherGrid,size,weather,inner,previousDem,world=false) {
+    const g=footprint(weatherGrid);
     const map=groundMap(g,size);
     // WebGL samples the emergency coast diagram at 256px. Do not allocate
     // another full-size photo canvas just to downsample that diagram.
@@ -965,7 +1058,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const fallback=baseImage(g,context.geometry,small ? 256 : size,size);
     const image=document.createElement('canvas');
     image.width=image.height=size;
-    const band={grid:g,index,map,fallback,image,previousDem,weather,inner,counts:{}};
+    const band={grid:weatherGrid,index,map,fallback,image,previousDem,weather,inner,counts:{}};
     target.bands[index]=band;
     const fine=target.detailed && small && !world;
     const elevation=world ? ()=>0 : (point,sea)=>{
@@ -1112,7 +1205,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     // geographic footprint, including all the wider imagery requests.
     if (near.image.width!==size) {
       const previous={map:near.map,image:near.image};
-      near.map=groundMap(near.grid,size);
+      near.map=groundMap(footprint(near.grid),size);
       near.image=document.createElement('canvas');
       near.image.width=near.image.height=size;
       near.composite=near.pressure=null;
@@ -1125,6 +1218,33 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     }
     buildLayer('wind');
     showStyle(); legend(); refresh();
+  }
+  function reuseGround() {
+    if (!scene || scene.renderer!==graphics || scene.detailed!==highResolution() ||
+        scene.light!==lightQuality() || scene.mapStyle!==get('map').value ||
+        scene.elevation!==data.elevation || scene.bands[0].image.width!==nearSize() ||
+        !scene.surfaceGrid.every((v,i)=>v===data.surfaceGrid[i])) return false;
+    grid=scene.bands[0].grid;
+    if (needsRecenter(lightMap() ? .40 : .18,lightMap() ? 1.35 : 1.16)) return false;
+    scene.windPending=null;
+    for (const band of scene.bands) {
+      if (!band.weather) continue;
+      const {lon,lat,ny,step}=band.grid;
+      band.grid=volumeGrid(data,lon,lat,step*(ny-1)/2,ny);
+      band.counts={};
+      // Contours are the only forecast content baked into the base map.
+      band.pressure=null;
+      if (get('pressure').checked) {
+        band.composite=null;
+        paintGround(band);
+      }
+    }
+    grid=scene.bands[0].grid;
+    const far=scene.bands.at(-2).grid;
+    scene.windDomain=volumeGrid(data,grid.lon,grid.lat,far.step*(far.ny-1)/2,3);
+    for (const id of Object.keys(layers)) buildLayer(id);
+    readout(); legend(); refresh();
+    return true;
   }
   function rebuild(recentering=false) {
     if (!data || !dialog.open) return;
@@ -1145,7 +1265,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const nearRadius=detailRadius();
     grid=volumeGrid(data,view.lon,view.lat,nearRadius);
     const size=nearSize();
-    const target={bands:[],light:lightQuality(),detailed,sea,elevations,largePhoto:size>2048};
+    const target={bands:[],light:lightQuality(),detailed,sea,elevations,largePhoto:size>2048,
+      renderer:graphics,surfaceGrid:data.surfaceGrid,elevation:data.elevation};
     scene=target;
     borders.invalidateTerrain();
     coastline.invalidateTerrain();
@@ -2749,14 +2870,17 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     clearMapPointers();
     birdButton.disabled=true;
     if (bird) toggleBird(false,true);
-    controller?.abort(); stopGround(); clockStart=Date.now(); updateSun();
+    controller?.abort();
+    clockStart=Date.now(); updateSun();
     const { end: start, run }=context;
     const request=new AbortController();
     controller=request;
     data=grid=null;
     setWindLayers([]);
-    windStrata.clear(); flow=null; windColors.setLines([]);
-    graphics?.clear();
+    windStrata.clear(); flow=null; windView=null; windUploadPending=false; windColors.setLines([]);
+    get('names').hidden=true;
+    // Keep the ground buffers until the incoming selection proves compatible.
+    // With a null grid neither the old weather nor its pressure map is drawn.
     readout(); legend(); refresh();
     message('風・気温・湿度の鉛直分布を読み込み中…');
     try {
@@ -2769,19 +2893,25 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       showStyle();
       void prepareGroundPhase(); void prepareClouds();
       cameraChanged();
-      if (graphics.software) rebuild();
-      else drawFirstFrame(graphics);
+      if (!reuseGround()) {
+        if (graphics.software) rebuild();
+        else drawFirstFrame(graphics);
+      }
+      get('names').hidden=false;
       birdButton.disabled=false;
       message('');
       modelLabel();
     } catch (error) {
-      if (!request.signal.aborted) message(error.message || 'この時刻の3Dデータを取得できません。');
+      if (!request.signal.aborted) {
+        stopGround(); graphics?.clear(); data=grid=null;
+        message(error.message || 'この時刻の3Dデータを取得できません。');
+      }
     }
   }
   function clear() {
     birdButton.disabled=true;
     if (bird) toggleBird(false,true);
-    clearInterval(solarTimer); stopGround(); imagery.clear();
+    clearInterval(solarTimer); stopGround(); imagery.clear(); cloudFrames=new WeakMap();
     controller?.abort(); locationRequest?.abort(); clearTimeout(settled);
     cancelAnimationFrame(animation); animation=0; clearMapPointers();
     last=lastRain=0; cameraReadoutPending=false;
