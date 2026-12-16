@@ -1303,6 +1303,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   const flightState=get('flight-state');
   const flightModes=get('flight-modes'), avatar=get('avatar');
   const flightPad=get('flight-pad'),stick=get('stick'),flightAction=get('flight-action');
+  const tabletAction=get('tablet-action');
   const speedNames=['低速','標準','高速'];
   // Ramp time is for a full throw from neutral. Pitch limits are in degrees/s.
   const responses=[
@@ -1476,7 +1477,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     refresh();
   }
   function lockMessage() {
-    if (phone.matches && bird.state==='paused') return '目的地を保持中';
+    if (bird.touch && bird.state==='paused') return '目的地を保持中';
     return bird.touch ? 'ロックオン中（タップで解除）' : 'ロックオン中';
   }
   function drawDestination() {
@@ -1536,13 +1537,15 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       bird.wheel=null;
       centerPad();
     }
-    flightAction.textContent=state==='landed' ? '離陸' : '操縦設定';
-    if (state==='landed') flightAction.removeAttribute('aria-haspopup');
-    else flightAction.setAttribute('aria-haspopup','dialog');
+    for (const action of [flightAction,tabletAction]) {
+      action.textContent=state==='landed' ? '離陸' : '操縦設定';
+      if (state==='landed') action.removeAttribute('aria-haspopup');
+      else action.setAttribute('aria-haspopup','dialog');
+    }
     birdStatus.textContent={
-      ready:bird.touch ? '地図にタッチして飛行開始' : '地図にマウスを移動して飛行開始',
+      ready:bird.touch ? '地図をタップして目的地を指定' : '地図にマウスを移動して飛行開始',
       flying:'',
-      paused:bird.touch ? '地図にタッチして再開' : '一時停止中 · 地図に戻ると再開',
+      paused:bird.touch ? '一時停止中 · 地図をタップして再開' : '一時停止中 · 地図に戻ると再開',
       landed:bird.touch ? '着地 · タップで離陸' : '着地 · 左クリックで離陸',
     }[state];
     bird.edge=false;
@@ -1558,12 +1561,12 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     stopWheel();
     centerPad();
     delete dialog.dataset.flightSettings;
-    pointers.clear(); grab=gesture=null;
+    clearMapPointers();
     birdButton.setAttribute('aria-pressed',String(active));
     birdButton.textContent=active ? '飛行を終了' : '飛行モード';
     birdModel.hidden=birdStatus.hidden=get('bird-help').hidden=!active;
     flightModes.hidden=optionsPanel.hidden=flightAltitude.hidden=flightSpeed.hidden=!active;
-    canvas.setAttribute('aria-label',active ? '飛行モード。上で上昇、下で下降、左右で旋回。ホイールを前に回すと加速、手前に回すと減速。地図を左クリック、スマホではタップでロックオン。もう一度同じ操作で解除。右クリックかスマホの操縦設定ボタンで一時停止・操縦設定。着地後は左クリックかタップで離陸。Escで終了。' : mapLabel);
+    canvas.setAttribute('aria-label',active ? '飛行モード。上で上昇、下で下降、左右で旋回。ホイールを前に回すと加速、手前に回すと減速。地図を左クリックまたはタップでロックオン。もう一度同じ操作で解除。右クリックかスマホ・タブレットの操縦設定ボタンで一時停止・操縦設定。着地後は左クリックかタップで離陸。Escで終了。' : mapLabel);
     if (active) {
       const high=view.mode==='eye' ? 20000 : 1500;
       useCameraPosition();
@@ -1704,7 +1707,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   // Pointer taps are handled by the pad so dragging from the button still
   // steers. Keyboard and assistive activation have no pointer sequence.
   stick.onclick=e=>{ if (e.detail===0 && padPointer===null) levelFlight(); };
-  flightAction.onclick=()=>{
+  flightAction.onclick=tabletAction.onclick=()=>{
     if (!bird || pauseMenu.open || displaySettingsOpen()) return;
     if (bird.state==='landed') takeOff();
     else openFlightMenu();
@@ -1741,13 +1744,12 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       const start=bird.tapStart={id:e.pointerId,time:e.timeStamp,x:e.clientX,y:e.clientY,state:bird.state};
       // A return tap resumes the old course, even over sky. Never pick a new
       // target, drop the existing one or start steering on a long press.
-      if (bird.touch && phone.matches && bird.state==='paused') {
+      if (bird.touch && bird.state==='paused') {
         start.resume=true;
         return;
       }
       start.destination=bird.destination;
-      // Larger touch-only layouts without a settings button keep tap-to-settings.
-      start.selects=e.pointerType==='mouse' || (bird.touch && phone.matches);
+      start.selects=e.pointerType==='mouse' || bird.touch;
       if (start.selects && !start.destination && bird.state!=='landed') {
         start.ray=flightRay(start.x,start.y);
       }
@@ -1763,7 +1765,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       return;
     }
     if (bird.tapStart && Math.hypot(bird.tapStart.x-e.clientX,bird.tapStart.y-e.clientY)>12) bird.tapStart=null;
-    if (bird.touch && phone.matches && bird.state==='paused') return;
+    if (bird.touch && bird.state==='paused') return;
     if (bird.state==='landed' || bird.tapStart?.pending) return;
     if (bird.destination) {
       bird.lastPointer={x:e.clientX,y:e.clientY};
@@ -2090,16 +2092,62 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (!bird || padPointer!==null || e.pointerType==='touch' || (!e.pointerType && bird.touch)) return;
     if (e.button===2 || e.ctrlKey) openFlightMenu();
   };
+  // Pointer events arrive one finger at a time. Sample the pair together so
+  // a parallel swipe does not start with a spurious twist or pinch.
+  function resetGesture() {
+    if (gesture?.frame) cancelAnimationFrame(gesture.frame);
+    gesture=null;
+    if (pointers.size===2) {
+      const [a,b]=pointers.values();
+      gesture={a,b,radius:view.radius,mode:null,frame:0};
+    }
+  }
+  function clearMapPointers() {
+    pointers.clear();
+    grab=null;
+    resetGesture();
+  }
+  function applyGesture() {
+    const g=gesture;
+    g.frame=0;
+    const [a,b]=pointers.values();
+    const ax=g.b[0]-g.a[0], ay=g.b[1]-g.a[1], bx=b[0]-a[0], by=b[1]-a[1];
+    const span=Math.hypot(ax,ay), next=Math.hypot(bx,by);
+    const angle=Math.atan2(ax*by-ay*bx,ax*bx+ay*by);
+    const y1=a[1]-g.a[1], y2=b[1]-g.b[1], dy=(y1+y2)/2;
+    const dx=(a[0]-g.a[0]+b[0]-g.b[0])/2;
+    // Ignore near-coincident fingers and crossings when measuring rotation.
+    const canTurn=Math.min(span,next)>=20 && Math.abs(angle)<Math.PI*.75;
+    if (!g.mode) {
+      const twist=canTurn ? Math.abs(angle)*Math.min(span,next) : 0;
+      const pinch=Math.abs(next-span);
+      // Choose one operation until a finger lifts. Compare travel per finger
+      // so vertical motion wins only when both fingers are moving together.
+      if (y1*y2>0 && Math.min(Math.abs(y1),Math.abs(y2))>=3 &&
+          Math.abs(dy)>=Math.max(6,Math.abs(dx),pinch/2,twist/2)) g.mode='tilt';
+      else if (pinch>=6 && pinch>=twist) g.mode='zoom';
+      else if (twist>=6 && Math.abs(angle)>=.035) g.mode='rotate';
+      else return;
+      if (g.mode!=='zoom') useCameraPosition();
+    }
+    if (g.mode==='zoom') {
+      // Keep the original pinch baseline, including overview transitions.
+      setZoomRadius(g.radius*Math.max(5,span)/Math.max(5,next));
+    } else {
+      if (g.mode==='tilt') view.pitch-=dy*clamp(2.4/Math.max(1,canvas.clientHeight),.003,.008);
+      else if (canTurn) view.yaw+=angle;
+      g.a=a;
+      g.b=b;
+    }
+    cameraChanged();
+  }
   canvas.onpointerdown=e=>{
     if (e.button!==0 || e.ctrlKey) return;
     if (bird) { steerBird(e); return; }
     canvas.focus(); canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId,[e.clientX,e.clientY]);
     grab=pointers.size===1 && !e.shiftKey ? startGrab(e.pointerId,e.clientX,e.clientY) : null;
-    if (pointers.size===2) {
-      const [a,b]=pointers.values();
-      gesture={a,b,radius:view.radius};
-    }
+    resetGesture();
   };
   canvas.onpointermove=e=>{
     if (bird) { steerBird(e); return; }
@@ -2108,12 +2156,11 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const x=e.clientX,y=e.clientY,dx=x-prev[0],dy=y-prev[1];
     if (!dx && !dy) return;
     pointers.set(e.pointerId,[x,y]);
-    if (pointers.size===2 && gesture) {
-      const [a,b]=pointers.values();
-      const ax=gesture.b[0]-gesture.a[0],ay=gesture.b[1]-gesture.a[1],bx=b[0]-a[0],by=b[1]-a[1];
-      const spread=Math.max(5,Math.hypot(bx,by))/Math.max(5,Math.hypot(ax,ay));
-      setZoomRadius(gesture.radius/spread);
-    } else if (e.shiftKey) {
+    if (pointers.size>1) {
+      if (gesture && !gesture.frame) gesture.frame=requestAnimationFrame(applyGesture);
+      return;
+    }
+    if (e.shiftKey) {
       grab=null;
       useCameraPosition();
       view.yaw-=dx*.007; view.pitch+=dy*.006;
@@ -2129,8 +2176,14 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     cameraChanged();
   };
   function releasePointer(e) {
+    if (!pointers.has(e.pointerId)) return;
+    if (gesture?.frame && e.type==='pointerup') {
+      cancelAnimationFrame(gesture.frame);
+      applyGesture();
+    }
     pointers.delete(e.pointerId);
     if (grab?.id===e.pointerId) grab=null;
+    resetGesture();
   }
   canvas.onlostpointercapture=canvas.onpointerup=canvas.onpointercancel=releasePointer;
   canvas.onkeydown=e=>{
@@ -2299,7 +2352,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (bird) toggleBird(false,true);
     clearInterval(solarTimer); stopGround(); imagery.clear();
     controller?.abort(); locationRequest?.abort(); clearTimeout(settled);
-    cancelAnimationFrame(animation); animation=0; pointers.clear(); grab=null;
+    cancelAnimationFrame(animation); animation=0; clearMapPointers();
     last=0; cameraReadoutPending=false;
     clearTimeout(recenterTimer); recenterTimer=0;
     data=grid=null; graphics?.clear(true); context=null;

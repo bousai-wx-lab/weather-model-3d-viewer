@@ -1124,6 +1124,17 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
 #volume-key { display: grid; gap: 4px; margin: 2px 0 6px; color: #c5d1d9; }
 .volume-ramp { height: 4px; border-radius: 3px; }
 .volume-controls-note { display: block; margin-top: 6px; }
+#volume-touch-help, #volume-tablet-action { display: none; }
+@media (pointer: coarse), (any-pointer: coarse) {
+  #volume-dialog:not([data-bird]) #volume-touch-help {
+    display: block; margin-top: 7px; font-size: 12px; line-height: 1.5;
+  }
+  #volume-dialog[data-bird] #volume-tablet-action {
+    display: block; position: sticky; top: 0; z-index: 2; width: 100%;
+    min-height: 44px; margin-bottom: 9px; touch-action: manipulation;
+    background: #1b3a42; color: #bafffa; border-color: #4d8388; font-weight: 650;
+  }
+}
 @media (hover: none) and (pointer: coarse) {
   #volume-touch-zoom { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
   #volume-look button, #volume-touch-zoom button { min-height: 38px; }
@@ -1326,7 +1337,7 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
 #volume-dialog[data-bird] .volume-controls-note, .bird-touch { display: none; }
 @media (pointer: coarse) {
   .bird-touch { display: inline; }
-  .bird-mouse { display: none; }
+  .bird-mouse, .volume-controls .volume-controls-note { display: none; }
 }
 @media (max-width: 720px), (max-height: 540px) {
   #volume-dialog[data-bird] #volume-scale { font-size: 10px; padding: 2px 5px; }
@@ -1397,6 +1408,7 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
     .volume-head #analytics-settings { padding-inline: 4px; font-size: 11px; }
   }
   .flight-phone-help { display: block; }
+  #volume-dialog[data-bird] #volume-tablet-action { display: none; }
   #volume-dialog[data-bird] .volume-body {
     grid-template: minmax(0,1fr) clamp(146px,22dvh,174px) / minmax(0,1fr);
   }
