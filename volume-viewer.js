@@ -1419,14 +1419,17 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const angle=view.yaw+Math.atan2(east,north);
     return {distance:Math.hypot(east,north),error:Math.atan2(Math.sin(angle),Math.cos(angle))};
   }
-  function flightPoint(clientX,clientY) {
-    if (!data) return null;
-    // A ray can cross a nearby ridge before reaching the distant plain.
-    // Trace the rendered terrain only once per click, never on mouse move.
+  // Remember the view at first contact, but skip the terrain search for
+  // drags and long presses. The camera may travel far before finger-up.
+  function flightRay(clientX,clientY) {
     const {h,v}=screenRay(clientX,clientY);
     const cp=Math.cos(view.pitch),sp=Math.sin(view.pitch),forward=cp+v*sp;
-    const ray={...view,yaw:view.yaw-Math.atan2(h,forward),
+    return {...view,yaw:view.yaw-Math.atan2(h,forward),
       pitch:Math.atan2(sp-v*cp,Math.hypot(h,forward))};
+  }
+  function flightPoint(ray) {
+    if (!data) return null;
+    // A ray can cross a nearby ridge before reaching the distant plain.
     function hit(distance) {
       ray.distance=-distance;
       const {point,altitude}=cameraPosition(ray);
@@ -1434,7 +1437,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     }
     // Sample most closely near the eye and refine the first crossing.
     let near=0;
-    for (let far=view.near;far<earthRadius;far=far*1.025+.002) {
+    for (let far=ray.near;far<earthRadius;far=far*1.025+.002) {
       let point=hit(far);
       if (!point) { near=far; continue; }
       for (let i=0;i<20 && far-near>.00001;i++) {
@@ -1452,7 +1455,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       releaseDestination('ロックオン解除');
       return;
     }
-    if (!point) { showLockStatus('地表や海面をクリックしてください'); return; }
+    if (!point) {
+      showLockStatus(bird.touch ? '地表や海面をタップしてください' : '地表や海面をクリックしてください');
+      return;
+    }
     const [west,south,dx,dy,nx,ny]=data.surfaceGrid;
     if (point[0]<west || point[0]>west+dx*(nx-1) || point[1]<south || point[1]>south+dy*(ny-1) ||
         !Number.isFinite(renderedHeight(point))) {
@@ -1465,7 +1471,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     bird.levelAfterLaunch=false;
     bird.steerTime=performance.now();
     if (bird.state!=='flying') birdState('flying');
-    showLockStatus('ロックオン中');
+    showLockStatus(bird.touch ? 'ロックオン中（タップで解除）' : 'ロックオン中');
     refresh();
   }
   function drawDestination() {
@@ -1495,7 +1501,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (state==='landed') flightAction.removeAttribute('aria-haspopup');
     else flightAction.setAttribute('aria-haspopup','dialog');
     birdStatus.textContent={
-      ready:bird.touch ? '地図にタッチして飛行開始' : '地図にマウスを移動して飛行開始',
+      ready:phone.matches ? '地図をタップして目的地を指定' :
+        bird.touch ? '地図にタッチして飛行開始' : '地図にマウスを移動して飛行開始',
       flying:'',
       paused:bird.touch ? '地図にタッチして再開' : '一時停止中 · 地図に戻ると再開',
       landed:bird.touch ? '着地 · タップで離陸' : '着地 · 左クリックで離陸',
@@ -1517,7 +1524,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     birdButton.textContent=active ? '飛行を終了' : '飛行モード';
     birdModel.hidden=birdStatus.hidden=get('bird-help').hidden=!active;
     flightModes.hidden=optionsPanel.hidden=flightAltitude.hidden=flightSpeed.hidden=!active;
-    canvas.setAttribute('aria-label',active ? '飛行モード。上で上昇、下で下降、左右で旋回。ホイールを前に回すと加速、手前に回すと減速。飛行中は左クリックで地点にロックオンし、再度左クリックで解除。右クリックかタップで一時停止・操縦設定。着地後は左クリックかタップで離陸。Escで終了。' : mapLabel);
+    canvas.setAttribute('aria-label',active ? '飛行モード。上で上昇、下で下降、左右で旋回。ホイールを前に回すと加速、手前に回すと減速。地図を左クリック、スマホではタップでロックオン。もう一度同じ操作で解除。右クリックかスマホの操縦設定ボタンで一時停止・操縦設定。着地後は左クリックかタップで離陸。Escで終了。' : mapLabel);
     if (active) {
       const high=view.mode==='eye' ? 20000 : 1500;
       useCameraPosition();
@@ -1579,7 +1586,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   }
   canvas.addEventListener('pointerleave',e=>{ if (e.pointerType!=='touch') pauseBird(); });
   canvas.addEventListener('pointercancel',e=>{
-    if (bird && e.pointerType==='touch' && phone.matches && padPointer===null) holdCourse();
+    if (bird && !bird.destination && e.pointerType==='touch' && phone.matches && padPointer===null) holdCourse();
     if (bird) bird.tapStart=null;
     pauseBird();
   });
@@ -1667,7 +1674,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   };
   get('flight-back').onclick=()=>{
     delete dialog.dataset.flightSettings;
-    if (bird?.state==='paused') { holdCourse(); birdState('flying'); }
+    if (bird?.state==='paused') {
+      if (!bird.destination) holdCourse();
+      birdState('flying');
+    }
   };
   function steerAt(x,y,mouse) {
     const r=canvas.getBoundingClientRect();
@@ -1677,17 +1687,17 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (pauseMenu.open || padPointer!==null) return;
     if (!e.isPrimary) { bird.tapStart=null; return; }
     bird.touch=e.pointerType==='touch';
-    if (bird.destination && bird.touch) releaseDestination('ロックオン解除');
     if (e.type==='pointerdown') {
       const start=bird.tapStart={id:e.pointerId,time:e.timeStamp,x:e.clientX,y:e.clientY,state:bird.state};
       start.destination=bird.destination;
-      if (e.pointerType==='mouse' && !bird.destination && bird.state!=='landed') {
-        start.point=flightPoint(e.clientX,e.clientY);
+      // Larger touch-only layouts without a settings button keep tap-to-settings.
+      start.selects=e.pointerType==='mouse' || (bird.touch && phone.matches);
+      if (start.selects && !start.destination && bird.state!=='landed') {
+        start.ray=flightRay(start.x,start.y);
       }
-      // A tap opens settings without first steering towards the tap. A
-      // longer press or drag still steers, including on the first touch.
       if (bird.touch && bird.state!=='landed') {
         start.pending=true;
+        if (start.destination) return;
         setTimeout(()=>{
           if (bird?.tapStart!==start || pauseMenu.open) return;
           bird.tapStart=null;
@@ -1713,7 +1723,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (!bird || pauseMenu.open || padPointer!==null || !e.isPrimary || e.button!==0) return;
     const start=bird.tapStart;
     bird.tapStart=null;
-    if (e.pointerType==='touch' && !start?.pending) {
+    if (e.pointerType==='touch' && !start?.pending && !bird.destination) {
       if (phone.matches) holdCourse();
       else bird.turn=bird.climb=bird.x=bird.y=0;
     }
@@ -1722,7 +1732,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
         Math.hypot(start.x-e.clientX,start.y-e.clientY)>12) return;
     if (bird.state==='landed') takeOff();
     else if (performance.now()>=bird.launchGuard && start.destination===bird.destination) {
-      if (e.pointerType==='mouse') toggleDestination(e,start.point);
+      if (start.selects) toggleDestination(e,start.ray ? flightPoint(start.ray) : null);
       else openFlightMenu();
     }
   });

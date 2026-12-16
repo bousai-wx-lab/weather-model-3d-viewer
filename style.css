@@ -1435,6 +1435,17 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
     }
     #volume-model { justify-self: start; }
     .volume-head .tool-forecast-label { justify-content: center; }
+    /* Keep the active target clear of the readout on short phone screens.
+       The speed gauge and steering choices share a row while locked. */
+    #volume-dialog[data-bird] .volume-site:has(#volume-lock:not([hidden])) {
+      width: min(420px, 100% - 14px); grid-template-columns: minmax(0,1fr) auto;
+      line-height: 1.3; gap: 2px 8px; font-size: 11px;
+    }
+    .volume-site:has(#volume-lock:not([hidden])) #volume-flight-modes {
+      flex-wrap: nowrap; gap: 7px; font-size: 11px; margin-top: 0;
+    }
+    .volume-site:has(#volume-lock:not([hidden])) .flight-gauge { flex: 1; gap: 3px; }
+    #volume-lock { font-size: 12px; margin-top: 0; padding-top: 2px; }
     /* Use one stable right column for viewing, steering and settings. */
     .volume-body, #volume-dialog[data-bird] .volume-body {
       grid-template: minmax(0,1fr) / minmax(0,1fr) clamp(190px,25vw,214px);
