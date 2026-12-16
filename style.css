@@ -1343,9 +1343,64 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
   #volume-dialog[data-bird] #volume-scale { font-size: 10px; padding: 2px 5px; }
 }
 
-/* Give the thumb its own space instead of covering the flight path. */
-.flight-panel, #volume-flight-back, .flight-phone-help, #volume-flight-state { display: none; }
-@media (pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 520px) and (orientation: landscape) {
+/* Keep the pad outside the map and share its geometry across touch layouts. */
+.flight-panel, #volume-flight-back, .flight-pad-help, .flight-phone-help, #volume-flight-state { display: none; }
+@media (any-pointer: coarse) {
+  .flight-pad-help { display: block; }
+  #volume-dialog[data-bird] #volume-scale {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 1px 10px;
+    max-width: calc(100% - 12px); padding: 4px 7px; line-height: 1.35;
+  }
+  #volume-dialog[data-bird] #volume-flight-state {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #eff8fa;
+  }
+  #volume-flight-state strong { color: var(--accent); white-space: nowrap; }
+  #volume-flight-state strong::before {
+    content: ""; display: inline-block; width: 7px; height: 7px;
+    margin-right: 5px; vertical-align: .09em; border-radius: 50%; background: currentColor;
+  }
+  #volume-flight-state span:empty, #volume-bird-status { display: none; }
+  #volume-dialog[data-bird="paused"] #volume-flight-state strong,
+  #volume-flight-state[data-edge] strong { color: #ffda8d; }
+  #volume-flight-pad {
+    position: relative; flex: none; height: 100%; aspect-ratio: 1; max-width: 48vw;
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    background: radial-gradient(circle, #24414c 0 22%, #325361 23%, #152b36 24% 49%, #365566 50%, #142530 51%);
+    border-radius: 50%; border: 1px solid #507180; color: #b7d9e2; font-size: 11px; font-weight: 650;
+  }
+  #volume-flight-pad > * { position: absolute; pointer-events: none; }
+  #volume-flight-pad span:nth-child(1) { top: 4%; left: 50%; translate: -50% 0; }
+  #volume-flight-pad span:nth-child(2) { bottom: 4%; left: 50%; translate: -50% 0; }
+  #volume-flight-pad span:nth-child(3) { top: 50%; left: 6%; translate: 0 -50%; }
+  #volume-flight-pad span:nth-child(4) { top: 50%; right: 6%; translate: 0 -50%; }
+  #volume-flight-pad #volume-stick {
+    left: 50%; top: 50%; translate: -50% -50%; width: 25%; aspect-ratio: 1;
+    pointer-events: auto; touch-action: none; appearance: none; padding: 0;
+    color: #11343b; font-size: 11px; font-weight: 700; white-space: nowrap;
+    background: radial-gradient(circle at 35% 25%, #c7fffa, #65c9c5 70%); border: 1px solid #c3fff7;
+    border-radius: 50%; box-shadow: 0 3px 9px #031119b3;
+  }
+  #volume-stick::before {
+    content: ""; position: absolute; left: 50%; top: 50%; translate: -50% -50%;
+    width: 44px; height: 44px; border-radius: 50%;
+  }
+  #volume-dialog[data-bird="landed"] #volume-flight-pad { opacity: .5; }
+
+  /* Pin the pad below the scrolling settings, leaving the map full height. */
+  @media (width > 720px) and (height > 520px) {
+    #volume-dialog[data-bird] .volume-body { grid-template-rows: minmax(0,1fr) auto; }
+    #volume-dialog[data-bird] .volume-stage { grid-area: 1 / 1 / -1 / 2; }
+    #volume-dialog[data-bird] .volume-controls { grid-area: 1 / 2; }
+    #volume-dialog[data-bird] .flight-panel {
+      grid-area: 2 / 2; display: flex; align-items: center; justify-content: center;
+      padding: 10px; background: #121e28; border: solid #3a5262; border-width: 1px 0 0 1px;
+    }
+    .flight-info { display: none; }
+    #volume-flight-pad { height: clamp(144px,25dvh,196px); font-size: 12px; }
+    #volume-flight-pad #volume-stick { font-size: 12px; }
+  }
+}
+@media (any-pointer: coarse) and (max-width: 720px), (any-pointer: coarse) and (max-height: 520px) {
   /* Keep the forecast and flight controls in fixed rows, even when the
      speed indicator appears. Let the map use all remaining height. */
   .volume-head {
@@ -1375,21 +1430,6 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
   .volume-site { top: 6px; left: 6px; padding: 4px 7px; font-size: 12px; }
   .volume-credit { inset: auto auto 0 5px; font-size: 9px; }
   #volume-scale { bottom: 20px; left: 6px; font-size: 10px; padding: 2px 5px; }
-  #volume-dialog[data-bird] #volume-scale {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 1px 10px;
-    max-width: calc(100% - 12px); padding: 4px 7px; line-height: 1.35;
-  }
-  #volume-dialog[data-bird] #volume-flight-state {
-    display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #eff8fa;
-  }
-  #volume-flight-state strong { color: var(--accent); white-space: nowrap; }
-  #volume-flight-state strong::before {
-    content: ""; display: inline-block; width: 7px; height: 7px;
-    margin-right: 5px; vertical-align: .09em; border-radius: 50%; background: currentColor;
-  }
-  #volume-flight-state span:empty, #volume-bird-status { display: none; }
-  #volume-dialog[data-bird="paused"] #volume-flight-state strong,
-  #volume-flight-state[data-edge] strong { color: #ffda8d; }
   @media (orientation: portrait), (max-width: 539px) {
     .volume-head { row-gap: 3px; padding-block: 4px; }
     .tool-forecast-label { flex-direction: column; align-items: stretch; gap: 1px; color: var(--muted); font-size: 11px; }
@@ -1434,29 +1474,6 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
   #volume-flight-action { color: #bafffa; font-weight: 650; background: #1b3a42; border-color: #4d8388; }
   .flight-quick-speed { display: flex; gap: 0 4px; flex-wrap: wrap; align-items: center; justify-content: space-between; min-width: 0; line-height: 1.3; font-size: 12px; }
   #volume-quick-speed { margin: 0; height: 26px; min-width: 0; touch-action: none; }
-  #volume-flight-pad {
-    position: relative; flex: none; height: 100%; aspect-ratio: 1; max-width: 48vw;
-    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
-    background: radial-gradient(circle, #24414c 0 22%, #325361 23%, #152b36 24% 49%, #365566 50%, #142530 51%);
-    border-radius: 50%; border: 1px solid #507180; color: #b7d9e2; font-size: 11px; font-weight: 650;
-  }
-  #volume-flight-pad > * { position: absolute; pointer-events: none; }
-  #volume-flight-pad span:nth-child(1) { top: 4%; left: 50%; translate: -50% 0; }
-  #volume-flight-pad span:nth-child(2) { bottom: 4%; left: 50%; translate: -50% 0; }
-  #volume-flight-pad span:nth-child(3) { top: 50%; left: 6%; translate: 0 -50%; }
-  #volume-flight-pad span:nth-child(4) { top: 50%; right: 6%; translate: 0 -50%; }
-  #volume-flight-pad #volume-stick {
-    left: 50%; top: 50%; translate: -50% -50%; width: 25%; aspect-ratio: 1;
-    pointer-events: auto; touch-action: none; appearance: none; padding: 0;
-    color: #11343b; font-size: 11px; font-weight: 700; white-space: nowrap;
-    background: radial-gradient(circle at 35% 25%, #c7fffa, #65c9c5 70%); border: 1px solid #c3fff7;
-    border-radius: 50%; box-shadow: 0 3px 9px #031119b3;
-  }
-  #volume-stick::before {
-    content: ""; position: absolute; left: 50%; top: 50%; translate: -50% -50%;
-    width: 44px; height: 44px; border-radius: 50%;
-  }
-  #volume-dialog[data-bird="landed"] #volume-flight-pad { opacity: .5; }
   @media (orientation: landscape) {
     .volume-head {
       grid-template-columns: auto minmax(0,1fr) auto auto 36px;

@@ -1496,10 +1496,12 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   function displaySettingsOpen() {
     return dialog.dataset.flightSettings!==undefined;
   }
-  // Update the phone readout only on transitions, independently of frame rate.
+  // Both touch layouts share the pad. Only compact screens swap it for settings.
+  const touchControls=matchMedia('(any-pointer: coarse)');
+  const compactControls=matchMedia('(any-pointer: coarse) and (max-width: 720px), (any-pointer: coarse) and (max-height: 520px)');
   function updateFlightState() {
     if (bird.destination) lockStatus.textContent=lockMessage();
-    if (!phone.matches) return;
+    if (!touchControls.matches) return;
     let label, hint='';
     if (displaySettingsOpen()) {
       label=bird.state==='paused' ? '一時停止中' : '表示設定中';
@@ -1523,10 +1525,12 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     flightState.firstElementChild.textContent=label;
     flightState.lastElementChild.textContent=hint;
   }
-  phone.addEventListener('change',()=>{
-    if (!phone.matches) delete dialog.dataset.flightSettings;
+  function syncFlightLayout() {
+    if (!compactControls.matches) delete dialog.dataset.flightSettings;
     if (bird) updateFlightState();
-  });
+  }
+  compactControls.addEventListener('change',syncFlightLayout);
+  touchControls.addEventListener('change',syncFlightLayout);
   function birdState(state) {
     bird.state=dialog.dataset.bird=state;
     stick.disabled=state==='landed';
@@ -1566,7 +1570,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     birdButton.textContent=active ? '飛行を終了' : '飛行モード';
     birdModel.hidden=birdStatus.hidden=get('bird-help').hidden=!active;
     flightModes.hidden=optionsPanel.hidden=flightAltitude.hidden=flightSpeed.hidden=!active;
-    canvas.setAttribute('aria-label',active ? '飛行モード。上で上昇、下で下降、左右で旋回。ホイールを前に回すと加速、手前に回すと減速。地図を左クリックまたはタップでロックオン。もう一度同じ操作で解除。右クリックかスマホ・タブレットの操縦設定ボタンで一時停止・操縦設定。着地後は左クリックかタップで離陸。Escで終了。' : mapLabel);
+    canvas.setAttribute('aria-label',active ? '飛行モード。マウスまたは操縦パッドの上で上昇、下で下降、左右で旋回。ホイールを前に回すと加速、手前に回すと減速。地図を左クリックまたはタップでロックオン。もう一度同じ操作で解除。右クリックかスマホ・タブレットの操縦設定ボタンで一時停止・操縦設定。着地後は左クリックかタップで離陸。Escで終了。' : mapLabel);
     if (active) {
       const high=view.mode==='eye' ? 20000 : 1500;
       useCameraPosition();
@@ -1631,7 +1635,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   }
   canvas.addEventListener('pointerleave',e=>{ if (e.pointerType!=='touch') pauseBird(); });
   canvas.addEventListener('pointercancel',e=>{
-    if (bird && !bird.destination && e.pointerType==='touch' && phone.matches && padPointer===null) holdCourse();
+    if (bird && !bird.destination && e.pointerType==='touch' && padPointer===null) holdCourse();
     if (bird) bird.tapStart=null;
     pauseBird();
   });
@@ -1659,7 +1663,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     bird.heldSlope=bird.speed ? bird.rise/bird.speed : 0;
   }
   function levelFlight() {
-    if (!phone.matches || !bird || pauseMenu.open || displaySettingsOpen() || bird.state==='landed') return;
+    if (!bird || pauseMenu.open || displaySettingsOpen() || bird.state==='landed') return;
+    if (bird.destination) releaseDestination('ロックオン解除');
     // Finish the automatic lift away from the ground before levelling.
     if (bird.boost) { bird.levelAfterLaunch=true; return; }
     bird.levelAfterLaunch=false;
@@ -1783,8 +1788,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const start=bird.tapStart;
     bird.tapStart=null;
     if (e.pointerType==='touch' && bird.state!=='paused' && !start?.pending && !bird.destination) {
-      if (phone.matches) holdCourse();
-      else bird.turn=bird.climb=bird.x=bird.y=0;
+      holdCourse();
     }
     if (!start || start.id!==e.pointerId || start.state!==bird.state ||
         (e.pointerType==='touch' && e.timeStamp-start.time>400) ||
