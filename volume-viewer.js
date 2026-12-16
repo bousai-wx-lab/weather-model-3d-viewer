@@ -1295,23 +1295,27 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     else wheelMotion=null;
   }
   const birdButton=get('bird'), birdModel=get('bird-model'), birdStatus=get('bird-status');
-  const birdSpeed=get('bird-speed'), avatar=get('avatar');
+  const flightModes=get('flight-modes'), avatar=get('avatar');
   const flightPad=get('flight-pad'),stick=get('stick'),flightAction=get('flight-action');
   const speedNames=['低速','標準','高速'];
-  // Rates are per second. The fastest profile matches the original controls.
-  const responses=[
-    {label:'遅め', zone:.20, rate:1.35},
-    {label:'標準', zone:.14, rate:2.6},
-    {label:'速め', zone:.08, rate:6},
-  ];
-  let responseIndex=1;
-  function showResponse() {
-    get('response').textContent='反応 '+responses[responseIndex].label;
+  const responseNames=['即時','1秒','2秒'];
+  const responseButton=get('flight-response'), responseControl=get('response-control');
+  let responseSeconds=1;
+  function setResponse(seconds) {
+    if (!Number.isInteger(seconds) || !responseNames[seconds]) return;
+    cancelMouseClick();
+    responseSeconds=seconds;
+    const label=responseNames[seconds];
+    get('response').textContent=label;
+    responseButton.textContent='反応速度 '+label;
+    responseControl.querySelector('input[value="'+seconds+'"]').checked=true;
   }
+  responseControl.onchange=e=>setResponse(Number(e.target.value));
+  responseButton.onclick=()=>setResponse((responseSeconds+1)%responseNames.length);
   function showFlightSpeed() {
     const label=speedNames[bird.gear-1];
-    birdSpeed.textContent=label;
-    flightAction.textContent=bird.state==='landed' ? '離陸' : '速度　'+label;
+    get('bird-speed').textContent=label;
+    flightAction.textContent=bird.state==='landed' ? '離陸' : '飛行速度 '+label;
   }
   const models={eagle:drawBird,airplane:drawAirplane,hero:drawSkyHero};
   const timing={eagle:{land:1.25,launch:1.25},airplane:{land:1.35,launch:1.5},hero:{land:1.05,launch:1.15}};
@@ -1342,6 +1346,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       landed:bird.touch ? '着地 · ダブルタップで離陸' : '着地 · ダブルクリックで離陸',
     }[state];
     bird.edge=false;
+    bird.steerTime=performance.now();
     bird.last=0;
     refresh();
   }
@@ -1354,7 +1359,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     birdButton.setAttribute('aria-pressed',String(active));
     birdButton.textContent=active ? '飛行を終了' : '飛行モード';
     birdModel.hidden=birdStatus.hidden=get('bird-help').hidden=!active;
-    birdSpeed.hidden=flightAltitude.hidden=flightSpeed.hidden=!active;
+    flightModes.hidden=responseControl.hidden=flightAltitude.hidden=flightSpeed.hidden=!active;
     canvas.setAttribute('aria-label',active ? '飛行モード。上で上昇、下で下降、左右で旋回。左クリックで減速、右クリックで加速。飛行中は左ダブルクリックで反応を遅く、右ダブルクリックで速くします。タップで速度切り替え。着地後はダブルクリックかダブルタップで離陸。Escで終了。' : mapLabel);
     if (active) {
       const high=view.mode==='eye' ? 20000 : 1500;
@@ -1366,7 +1371,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
         rise:0,heldSlope:null,
         approach:0,landing:-1,launch:-1,queued:false,
         touch:matchMedia('(pointer: coarse)').matches};
-      showResponse();
+      setResponse(responseSeconds);
       birdState('ready');
     } else {
       imagery.cancelPrefetch();
@@ -1417,9 +1422,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       const first=mouseClick;
       cancelMouseClick();
       if (button===first.button && time-first.time<=interval && Math.hypot(x-first.x,y-first.y)<=14) {
-        responseIndex=clamp(responseIndex+step,0,responses.length-1);
-        showResponse();
-        steerBird(e); // Apply the new dead zone even if the mouse stays still.
+        setResponse(clamp(responseSeconds-step,0,responseNames.length-1));
         return;
       }
       shiftGear(first.step);
@@ -1435,11 +1438,12 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   function steer(x,y,mouse=false) {
     // A circular dead zone preserves the bearing even close to the axes.
     const radius=Math.hypot(x,y);
-    bird.mouse=mouse;
+    if (!bird.x && !bird.y) bird.steerTime=performance.now();
     bird.levelAfterLaunch=false;
     bird.heldSlope=null;
-    const zone=mouse ? responses[responseIndex].zone : .08;
-    const strength=clamp((radius-zone)/(1-zone),0,1)**1.12;
+    const zone=mouse ? .14 : .08;
+    // Allow full deflection a little inside the canvas or pad edge.
+    const strength=clamp((radius-zone)/(.94-zone),0,1)**1.12;
     bird.x=radius ? x/radius*strength : 0;
     bird.y=radius ? y/radius*strength : 0;
     if (bird.state!=='flying') birdState('flying');
@@ -1582,17 +1586,29 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     bird.x=bird.y=bird.turn=bird.bank=bird.climb=bird.approach=0;
     birdState('flying');
   }
-  function flyStep(dt) {
+  function advanceSteering(elapsed,smooth) {
+    // A unit step is full stick, including diagonal input. Limit the change
+    // per second without restarting a timer on every pointer movement.
+    const held=bird.heldSlope!==null;
+    if (bird.turn*bird.x<0) bird.turn=0;
+    if (!held && !bird.boost && bird.climb*bird.y<0) bird.climb=0;
+    const dx=bird.x ? bird.x-bird.turn : 0;
+    const dy=bird.y && !held && !bird.boost ? bird.y-bird.climb : 0;
+    const distance=Math.hypot(dx,dy);
+    const limit=responseSeconds ? elapsed/responseSeconds : 1;
+    const fraction=distance<=limit+1e-9 || !responseSeconds ? 1 : limit/distance;
+    bird.turn+=bird.x ? dx*fraction : -bird.turn*smooth;
+    if (!held) {
+      if (bird.boost || !bird.y) bird.climb+=((bird.boost ? 1 : 0)-bird.climb)*smooth;
+      else bird.climb+=dy*fraction;
+    }
+  }
+  function flyStep(dt,steeringTime) {
     if (bird.levelAfterLaunch && !bird.boost) levelFlight();
     const smooth=1-Math.exp(-dt*6);
-    // Ease into steering, but level out promptly at centre. Do not slow
-    // takeoff, the touch pad, the camera, or the speed controls.
-    const steering=bird.mouse && responseIndex<responses.length-1 ?
-      1-Math.exp(-dt*responses[responseIndex].rate) : smooth;
-    bird.turn+=(bird.x-bird.turn)*(bird.x ? steering : smooth);
+    advanceSteering(steeringTime,smooth);
     bird.bank+=(bird.turn*1.04-bird.bank)*smooth;
     const holding=bird.heldSlope!==null;
-    if (!holding) bird.climb+=((bird.boost>0 ? 1 : bird.y)-bird.climb)*(bird.y && !bird.boost ? steering : smooth);
     bird.boost=Math.max(0,bird.boost-dt);
     view.yaw-=bird.turn*1.12*dt;
     // Hold altitude over descending terrain. Test the entire flight path
@@ -1677,7 +1693,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
         if (avatar.value==='eagle' && previous<.3 && bird.launch>=.3) bird.phase=Math.PI/2;
         if (bird.launch>=1) bird.launch=-1;
       }
-      if (move>0) flyStep(move);
+      // Cap travel across a slow frame, but measure steering in real seconds.
+      const steeringTime=Math.max(0,(now-bird.steerTime)/1000);
+      bird.steerTime=now;
+      if (move>0) flyStep(move,steeringTime);
     }
     const landed=bird.state==='landed', flying=bird.state==='flying';
     if (flying || landed) {
