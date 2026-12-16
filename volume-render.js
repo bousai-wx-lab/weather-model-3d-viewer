@@ -1298,11 +1298,11 @@ function createRenderer(gl,notify) {
     }
     buffers.set(name,batch);
   }
-  function render(view, grid, layers, clock, bands, overview, flightPhoto=false, flight=false, lightFlight=false, windGrid=null,
-      detailed=false,pressure=false) {
+  function render(view, grid, layers, clock, bands, overview, flightPhoto=false, staggerUploads=false, lightQuality=false, windGrid=null,
+      detailed=false,pressure=false,maxPixelRatio=2) {
     groundReady=false;
     if (scheduler.busy()) return true;
-    const ratio = Math.min(devicePixelRatio || 1, 2);
+    const ratio = Math.min(devicePixelRatio || 1, maxPixelRatio);
     const width = Math.max(1,Math.round(canvas.clientWidth * ratio));
     const height = Math.max(1,Math.round(canvas.clientHeight * ratio));
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
@@ -1311,7 +1311,7 @@ function createRenderer(gl,notify) {
     gl.clearColor(.044+.19*daylight,.074+.30*daylight,.108+.38*daylight,1);
     gl.depthMask(true);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    const pendingClouds=bindOverview(overview,flight);
+    const pendingClouds=bindOverview(overview,staggerUploads);
     if (!grid || !bands?.length) {
       releaseSpares();
       return;
@@ -1331,7 +1331,7 @@ function createRenderer(gl,notify) {
     }
     for (const [band,{image,rect,tiles}] of pendingMaps) {
       const old=textures.get(band);
-      if (old?.source===image && ((flight && uploaded) || (tiles && old.mix<1))) continue;
+      if (old?.source===image && ((staggerUploads && uploaded) || (tiles && old.mix<1))) continue;
       uploadMap(image,band,rect,fade ? bands[band].map : null);
       if (textures.get(band).mix<1) blending=true;
       pendingMaps.delete(band);
@@ -1498,7 +1498,7 @@ function createRenderer(gl,notify) {
       },(f,kernel)=>{
         gl.uniform1f(uniforms.bakeHeight,kernel ? -2-f : (top+.5)*f*(.28+.72*f)-.5);
         drawScreen(12);
-      },flight);
+      },staggerUploads);
       gl.viewport(0,0,width,height);
       if (refiningClouds) cloudKey=null;
       gl.enable(gl.BLEND);
@@ -1510,10 +1510,10 @@ function createRenderer(gl,notify) {
       notify('');
       const light=view.sun ? (.48+.52*daylight)*(.71+.29*Math.sqrt(Math.max(0,view.sun[2]))) : 1;
       const key=[terrainRevision,detailed && bands.map(b=>b.remaining).join(','),width,height,view.lon,view.lat,view.pitch,view.yaw,
-        view.focusHeight,view.distance,view.near,view.lens,view.exaggeration,style.density,style.opacity,cloudRange,light,lightFlight].join('/');
+        view.focusHeight,view.distance,view.near,view.lens,view.exaggeration,style.density,style.opacity,cloudRange,light,lightQuality].join('/');
       if (cloudKey!==key) {
         const budget=gl.texStorage3D ? (detailed ? 1080000 : 740000) : 360000;
-        const image=imageTarget=scaledTarget(imageTarget,width,height,budget,lightFlight);
+        const image=imageTarget=scaledTarget(imageTarget,width,height,budget,lightQuality);
         image.aspect=height/width;
         gl.bindFramebuffer(gl.FRAMEBUFFER,image.frame);
         gl.viewport(0,0,image.width,image.height);
