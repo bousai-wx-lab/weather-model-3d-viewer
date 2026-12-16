@@ -2455,8 +2455,9 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     g.a=a;
     g.b=b;
     if (g.mode==='travel') {
-      // 48 CSS pixels of finger separation correspond to one wheel notch.
-      const ticks=clamp((next-span)/48,-wheelBurst,wheelBurst);
+      // Phones have less room to spread fingers. Keep the same per-frame cap.
+      const pixelsPerNotch=g.phone ? 36 : 48;
+      const ticks=clamp((next-span)/pixelsPerNotch,-wheelBurst,wheelBurst);
       if (ticks && Math.abs(angle)<Math.PI*.75) travelAlongView(ticks);
       return;
     }
