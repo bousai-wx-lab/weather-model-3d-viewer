@@ -11,7 +11,7 @@
   <link rel="icon" href="bousai-wx-lab-icon.png" type="image/png">
   <meta name="referrer" content="no-referrer">
   <link rel="canonical" href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/">
-  <script type="module" src="forecast-3d.js?v=steering-time-1"></script>
+  <script type="module" src="forecast-3d.js?v=gentle-flight-1"></script>
   <script type="module" src="analytics-consent.js?v=2"></script>
 </head>
 <body>
@@ -74,7 +74,7 @@
       <section class="flight-panel" aria-label="飛行操作">
         <div class="flight-info">
           <button id="volume-flight-action" type="button"></button>
-          <button id="volume-flight-response" type="button" title="最大まで舵が効く時間を切り替えます"></button>
+          <button id="volume-flight-response" type="button" title="操縦の反応速度を切り替えます"></button>
           <div class="flight-level">対地高度 <strong id="volume-flight-height"></strong></div>
           <button id="volume-flight-settings" type="button" aria-controls="volume-controls">表示設定</button>
         </div>
@@ -89,10 +89,10 @@
         <div id="volume-graphics-info" role="status" hidden></div>
         <div id="volume-response-control" role="radiogroup" aria-labelledby="volume-response-label" aria-describedby="volume-response-help" hidden>
           <span id="volume-response-label">反応速度</span>
-          <label><input type="radio" name="steering-time" value="0">即時</label>
-          <label><input type="radio" name="steering-time" value="1">1秒</label>
-          <label><input type="radio" name="steering-time" value="2">2秒</label>
-          <small id="volume-response-help">中央から端まで動かしたとき、舵が最大に効くまでの時間です。</small>
+          <label><input type="radio" name="steering-time" value="2">遅め</label>
+          <label><input type="radio" name="steering-time" value="1">標準</label>
+          <label><input type="radio" name="steering-time" value="0">速め</label>
+          <small id="volume-response-help">「遅め」では舵が徐々に効き、視線もゆっくり上下します。</small>
         </div>
         <div class="flight-quality" id="volume-quality" role="radiogroup" aria-labelledby="volume-quality-label">
           <span id="volume-quality-label">飛行画質</span>
@@ -204,7 +204,7 @@
         <details><summary>操作・データの読み方</summary>
           <p>ホイールで視線に沿って前進・後退します。上空では大きく進み、地面に近づくほどゆっくり進みます。「真下」での下降は、ひと刻みで地表からの高さの約2割、最大25 kmが目安です。地面をドラッグすると、地表からの高さを保ちながら、つかんだ地点が指やポインターに付いてきます。空をドラッグすると同じ対地高度で移動します。Shift＋ドラッグで見回せます。タッチは1本指で移動、2本指で拡大・縮小します。矢印キーまたはW・A・S・Dでも移動できます。地面をダブルクリックすると、その地点の同じ対地高度へ移動します。</p>
           <p>「飛行モード」ではワシ・飛行機・ヒーローを選べます。地図の上側で上昇、下側で下降、左右で旋回します。中央に戻すか指を離すと直進します。飛行中は左クリックで1段階減速、右クリックで1段階加速します。高速での加速、低速での減速はできません。</p>
-          <p>反応速度は「即時」「1秒」「2秒」の3段階で、初めは「1秒」です。中央から端まで動かしてそのままにすると、上昇・下降や旋回の効きが選んだ時間をかけて最大になります。飛行速度は変わりません。スマホでは「反応速度」をタップして切り替えられます。PCでは左ダブルクリックで1段階遅く、右ダブルクリックで1段階速くできます。</p>
+          <p>反応速度は「遅め」「標準」「速め」の3段階で、初めは「標準」です。「遅め」では上昇・下降や旋回がゆっくり始まり、上下に切り返したときも視線がなめらかに動きます。飛行速度の設定は変わりません。スマホでは「反応速度」をタップして切り替えられます。PCでは左ダブルクリックで1段階遅く、右ダブルクリックで1段階速くできます。</p>
           <p>タッチ操作では地図をタップするたびに標準→高速→低速→標準の順に切り替わります。低速はワシの滑空をイメージした速さで、標準と高速は高度に応じて速く進みます。地形に着地すると停止し、左ダブルクリックまたはダブルタップで離陸します。「飛行を終了」かEscで通常の地図操作に戻ります。</p>
           <p class="flight-phone-help">スマホでは地図の外の操縦パッドでも飛べます。中心から離すほど大きく曲がり、上昇・下降も速くなります。地図やパッドから指を離すと、そのときの方角と角度で直進します。水平に戻すときはパッド中央の「水平」をタップしてください。速度ボタンは着地すると「離陸」に変わります。</p>
           <p>飛行アイコンの動きは演出です。羽先の揺れには飛行位置のMSMの水平風を使い、モデルの地上10 mより低い場所では10 mの風を使います。高さは視点の位置です。</p>
