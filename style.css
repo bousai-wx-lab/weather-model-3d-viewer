@@ -1026,8 +1026,7 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
 #volume-height-setting { margin: 3px 0 0; min-height: auto; font-size: 11px; color: var(--muted); }
 .volume-controls #volume-height { margin: 0; }
 #volume-look { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; margin-top: 4px; }
-#volume-look button, #volume-touch-zoom button { min-height: 25px; padding-inline: 3px; }
-#volume-touch-zoom { display: none; margin-top: 4px; gap: 4px; }
+#volume-look button { min-height: 25px; padding-inline: 3px; }
 #volume-layers, #volume-wind-levels { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px; }
 #volume-layers label {
   min-height: 27px; margin: 0; padding: 3px 6px;
@@ -1136,8 +1135,7 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
   }
 }
 @media (hover: none) and (pointer: coarse) {
-  #volume-touch-zoom { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
-  #volume-look button, #volume-touch-zoom button { min-height: 38px; }
+  #volume-look button { min-height: 38px; }
   #volume-layers label, #volume-wind-levels label, .volume-controls summary,
   #volume-wind-presets button, #volume-tip-colors label, #volume-tip-reset { min-height: 34px; }
   .volume-controls :is(select,input[type="range"]) { min-height: 30px; }
@@ -1281,7 +1279,7 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
 }
 #volume-bird-help { margin: 3px 0 8px; line-height: 1.6; color: #c1d5dc; }
 #volume-bird-help strong { display: block; color: #edf7fb; }
-#volume-dialog[data-bird] :is(#volume-look,#volume-touch-zoom,#volume-height,#volume-height-setting,#volume-plan) { display: none; }
+#volume-dialog[data-bird] :is(#volume-look,#volume-height,#volume-height-setting,#volume-plan) { display: none; }
 #volume-dialog[data-bird] #volume-canvas { cursor: crosshair; }
 #volume-dialog[data-bird="landed"] #volume-canvas { cursor: pointer; }
 #volume-bird-model {
@@ -1335,7 +1333,8 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
 #volume-bird-status { display: block; margin-top: 4px; color: #98e2df; }
 #volume-bird-status:empty,
 #volume-dialog[data-bird] .volume-controls-note, .bird-touch { display: none; }
-@media (pointer: coarse) {
+@media (any-pointer: coarse) {
+  #volume-dialog[data-bird][data-direct] .flight-guide { display: none; }
   .bird-touch { display: inline; }
   .bird-mouse, .volume-controls .volume-controls-note { display: none; }
 }

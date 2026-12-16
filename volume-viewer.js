@@ -165,16 +165,16 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const point=[view.lon,view.lat];
     const h=surfaceHeight(point);
     const agl=eyeHeight();
-    const eye=view.mode==='eye', transition=view.pullback;
-    const orbit=eye ? 0 : (transition?.blend ?? 1);
-    const base=agl+(Math.min(2200,view.radius*30)-agl)*orbit;
-    const distance=transition?.outer ? view.radius*orbit : Math.max(0,view.radius-(transition?.start ?? 0));
-    view.distance=eye ? 0 : 2.15*distance;
+    // An overview starts above the focus. Keep the remaining distance
+    // separate from the eye height as we travel through the focus.
+    const eye=view.mode==='eye';
+    const base=eye || view.pullback ? agl : Math.min(2200,view.radius*30);
+    view.distance=eye ? 0 : 2.15*Math.max(0,view.radius-(view.pullback?.start ?? 0));
     // When pulling back from a skyward view, keep the eye above the terrain.
     const lift=Math.max(0,-Math.sin(view.pitch))*view.distance*1000/view.exaggeration;
     const ground=Number.isFinite(h) ? h : 0;
     view.focusHeight=ground+base+lift;
-    if (eye || transition) {
+    if (eye || view.pullback) {
       const terrain=renderedHeight(point);
       if (Number.isFinite(terrain)) view.focusHeight=Math.max(view.focusHeight,terrain+2+lift);
     }
@@ -1075,54 +1075,6 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   function pan(dx,dy) {
     move(...dragOffset(dx,dy));
   }
-  function zoomFromOverview(radius) {
-    const oldRadius=view.radius;
-    view.radius=radius;
-    const eyeRadius=eyeScale()/initialView.lens;
-    let transition=view.pullback;
-    if (!transition) {
-      if (radius>=oldRadius || radius>=eyeRadius*3) return;
-      transition=view.pullback={start:Math.min(eyeRadius,oldRadius*.65),outer:oldRadius,lens:view.lens};
-    }
-    const {start,outer,lens}=transition;
-    if (radius>=outer) {
-      view.pullback=null;
-      view.lens=lens;
-    } else if (radius<=start) {
-      view.pullback=null;
-      view.mode='eye';
-      view.lens=clamp(eyeScale()/radius,.85,8);
-    } else {
-      const t=clamp(Math.log(radius/start)/Math.log(outer/start),0,1);
-      transition.blend=t*t*(3-2*t);
-      view.lens=eyeScale()/start+(lens-eyeScale()/start)*transition.blend;
-    }
-  }
-  // Buttons and touch pinch control the lens independently of wheel travel.
-  function setZoomRadius(target) {
-    const radius=clamp(target,minRadius,maxRadius());
-    if (view.mode==='orbit' && (!view.pullback || view.pullback.outer)) {
-      zoomFromOverview(radius);
-      return;
-    }
-    const wideLens=view.pullback?.eyeLens ?? .85;
-    const start=view.pullback?.start ?? eyeScale()/wideLens;
-    if (radius<=start) {
-      view.pullback=null;
-      view.mode='eye';
-      view.lens=clamp(eyeScale()/radius,wideLens,8);
-    } else {
-      view.pullback ??={start,blend:0};
-      view.pullback.flight=false;
-      const t=clamp(Math.log2(radius/start)/4,0,1);
-      const blend=t*t*(3-2*t);
-      view.pullback.blend=blend;
-      view.lens=wideLens+(2.7-wideLens)*blend;
-      view.mode='orbit';
-    }
-    view.radius=radius;
-  }
-  function zoom(f) { setZoomRadius(view.radius*f); cameraChanged(); }
   function offsetPoint(right,forward,midpoint=false) {
     const east=right*Math.cos(view.yaw)-forward*Math.sin(view.yaw);
     const north=right*Math.sin(view.yaw)+forward*Math.cos(view.yaw);
@@ -1183,12 +1135,12 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   }
   // In overview the focus may be only 2,200 m above ground while the
   // camera is hundreds of kilometres up. Use the actual eye for speed.
-  function applyWheel(ticks) {
+  function travelAlongView(ticks) {
     if (view.pitch<0) useCameraPosition();
     const ground=surfaceHeight([view.lon,view.lat]) || 0;
-    if (view.mode==='orbit' && !view.pullback?.flight) {
+    if (view.mode==='orbit' && !view.pullback) {
       setEyeHeight(view.focusHeight-ground);
-      view.pullback={start:eyeScale()/view.lens,eyeLens:view.lens,blend:0,flight:true};
+      view.pullback={start:eyeScale()/view.lens};
     }
     const agl=eyeHeight();
     let height=agl;
@@ -1295,7 +1247,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     motion.amount-=step;
     motion.remaining-=dt;
     motion.last=now;
-    if (step) applyWheel(step);
+    if (step) travelAlongView(step);
     if (motion.remaining>0) wheelFrame=requestAnimationFrame(advanceWheel);
     else wheelMotion=null;
   }
@@ -1537,7 +1489,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (state==='landed') clearDestination();
     if (state!=='flying') {
       imagery.cancelPrefetch();
-      bird.tapStart=bird.resumePoint=null;
+      bird.contact=bird.tapStart=bird.resumePoint=null;
       bird.wheel=null;
       centerPad();
     }
@@ -1565,12 +1517,13 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     stopWheel();
     centerPad();
     delete dialog.dataset.flightSettings;
+    delete dialog.dataset.direct;
     clearMapPointers();
     birdButton.setAttribute('aria-pressed',String(active));
     birdButton.textContent=active ? '飛行を終了' : '飛行モード';
     birdModel.hidden=birdStatus.hidden=get('bird-help').hidden=!active;
     flightModes.hidden=optionsPanel.hidden=flightAltitude.hidden=flightSpeed.hidden=!active;
-    canvas.setAttribute('aria-label',active ? '飛行モード。マウスまたは操縦パッドの上で上昇、下で下降、左右で旋回。ホイールを前に回すと加速、手前に回すと減速。地図を左クリックまたはタップでロックオン。もう一度同じ操作で解除。右クリックかスマホ・タブレットの操縦設定ボタンで一時停止・操縦設定。着地後は左クリックかタップで離陸。Escで終了。' : mapLabel);
+    canvas.setAttribute('aria-label',active ? '飛行モード。マウスまたは操縦パッドの上で上昇、下で下降、左右で旋回。ホイールを前に回すと加速、手前に回すと減速。地図を左クリックまたは指やペンでタップしてロックオン。もう一度同じ操作で解除。右クリックかスマホ・タブレットの操縦設定ボタンで一時停止・操縦設定。着地後は左クリックかタップで離陸。Escで終了。' : mapLabel);
     if (active) {
       const high=view.mode==='eye' ? 20000 : 1500;
       useCameraPosition();
@@ -1628,16 +1581,32 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (pauseMenu.open) resumeFlight();
     else toggleBird(false);
   });
+  // A pen tip acts like a finger. Hover must never initiate flight.
+  function directPointer(e) {
+    return e.pointerType==='touch' || e.pointerType==='pen';
+  }
+  function flightInput(direct) {
+    if (bird.touch===direct) return;
+    bird.touch=direct;
+    if (direct) dialog.dataset.direct='';
+    else delete dialog.dataset.direct;
+  }
   function pauseBird() {
     if (!bird) return;
-    bird.tapStart=null;
+    bird.contact=bird.tapStart=null;
     if (bird.state==='flying') { birdState('paused'); cameraChanged(); }
   }
-  canvas.addEventListener('pointerleave',e=>{ if (e.pointerType!=='touch') pauseBird(); });
-  canvas.addEventListener('pointercancel',e=>{
-    if (bird && !bird.destination && e.pointerType==='touch' && padPointer===null) holdCourse();
-    if (bird) bird.tapStart=null;
+  canvas.addEventListener('pointerleave',e=>{
+    if (!directPointer(e) && bird?.contact==null) pauseBird();
+  });
+  function cancelFlightContact(e) {
+    if (!bird || padPointer!==null || (directPointer(e) && bird.contact!==e.pointerId)) return;
+    if (!bird.destination && directPointer(e)) holdCourse();
     pauseBird();
+  }
+  canvas.addEventListener('pointercancel',cancelFlightContact);
+  canvas.addEventListener('lostpointercapture',e=>{
+    if (bird?.contact===e.pointerId) cancelFlightContact(e);
   });
   window.addEventListener('blur',pauseBird);
   document.addEventListener('visibilitychange',()=>{ if (document.hidden) pauseBird(); });
@@ -1696,9 +1665,9 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     stick.style.transform='translate('+bird.x*145+'%,'+(-bird.y*145)+'%)';
   }
   flightPad.onpointerdown=e=>{
-    if (!bird || pauseMenu.open || displaySettingsOpen() || !e.isPrimary || e.button!==0 || padPointer!==null || bird.state==='landed') return;
+    if (!bird || pauseMenu.open || displaySettingsOpen() || !e.isPrimary || e.button!==0 || padPointer!==null || bird.contact!=null || bird.state==='landed') return;
     if (bird.destination) releaseDestination('ロックオン解除');
-    bird.touch=true;
+    flightInput(true);
     bird.tapStart=null;
     padPointer=e.pointerId;
     padTap=e.target===stick ? {x:e.clientX,y:e.clientY,time:e.timeStamp} : null;
@@ -1743,9 +1712,18 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   }
   function steerBird(e) {
     if (pauseMenu.open || displaySettingsOpen() || padPointer!==null) return;
-    if (!e.isPrimary) { bird.tapStart=null; return; }
-    bird.touch=e.pointerType==='touch';
+    const direct=directPointer(e);
+    if (!e.isPrimary || (bird.contact!=null && bird.contact!==e.pointerId)) {
+      if (e.type==='pointerdown') bird.tapStart=null;
+      return;
+    }
+    if (direct && e.type==='pointermove' && bird.contact!==e.pointerId) return;
+    flightInput(direct);
     if (e.type==='pointerdown') {
+      if (direct) {
+        bird.contact=e.pointerId;
+        canvas.setPointerCapture(e.pointerId);
+      }
       const start=bird.tapStart={id:e.pointerId,time:e.timeStamp,x:e.clientX,y:e.clientY,state:bird.state};
       // A return tap resumes the old course, even over sky. Never pick a new
       // target, drop the existing one or start steering on a long press.
@@ -1754,8 +1732,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
         return;
       }
       start.destination=bird.destination;
-      start.selects=e.pointerType==='mouse' || bird.touch;
-      if (start.selects && !start.destination && bird.state!=='landed') {
+      if (!start.destination && bird.state!=='landed') {
         start.ray=flightRay(start.x,start.y);
       }
       if (bird.touch && bird.state!=='landed') {
@@ -1785,19 +1762,19 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   }
   canvas.addEventListener('pointerup',e=>{
     if (!bird || pauseMenu.open || displaySettingsOpen() || padPointer!==null || !e.isPrimary || e.button!==0) return;
+    if ((directPointer(e) || bird.contact!=null) && bird.contact!==e.pointerId) return;
     const start=bird.tapStart;
-    bird.tapStart=null;
-    if (e.pointerType==='touch' && bird.state!=='paused' && !start?.pending && !bird.destination) {
+    bird.contact=bird.tapStart=null;
+    if (directPointer(e) && bird.state!=='paused' && !start?.pending && !bird.destination) {
       holdCourse();
     }
     if (!start || start.id!==e.pointerId || start.state!==bird.state ||
-        (e.pointerType==='touch' && e.timeStamp-start.time>400) ||
+        (directPointer(e) && e.timeStamp-start.time>400) ||
         Math.hypot(start.x-e.clientX,start.y-e.clientY)>12) return;
     if (start.resume) resumeCourse();
     else if (bird.state==='landed') takeOff();
     else if (performance.now()>=bird.launchGuard && start.destination===bird.destination) {
-      if (start.selects) toggleDestination(e,start.ray ? flightPoint(start.ray) : null);
-      else openFlightMenu();
+      toggleDestination(e,start.ray ? flightPoint(start.ray) : null);
     }
   });
   function takeOff() {
@@ -2027,7 +2004,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   }
   function adjustFlightSpeed(e) {
     if (bird.state!=='flying' || pauseMenu.open || e.ctrlKey || !Number.isFinite(e.deltaY) || !e.deltaY) return;
-    // The map's zoom limiter must not absorb the second quick notch.
+    // The map's travel limiter must not absorb the second quick notch.
     const sign=Math.sign(e.deltaY), delta=Math.abs(e.deltaY);
     let points;
     if (e.deltaMode!==0 || delta>=40) {
@@ -2070,7 +2047,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const amount=wheelSign*Math.min(Math.abs(ticks),wheelCredit);
     wheelCredit-=Math.abs(amount);
     if (!amount) return;
-    if (reduceMotion.matches) { applyWheel(amount); return; }
+    if (reduceMotion.matches) { travelAlongView(amount); return; }
     if (!wheelMotion) {
       wheelMotion={amount:0,last:now};
     }
@@ -2084,16 +2061,38 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   dialog.addEventListener('click',stopWheel,true);
   dialog.addEventListener('close',stopWheel);
   document.addEventListener('visibilitychange',()=>{ if (document.hidden) stopWheel(); });
+  let lastMapTap=null,mouseClick=false;
+  function jumpToGround(x,y) {
+    const point=groundPoint(x,y,renderedHeight);
+    if (!point || !Number.isFinite(surfaceHeight(point))) return;
+    const [west,south,dx,dy,nx,ny]=data.surfaceGrid;
+    if (point[0]<west || point[0]>west+dx*(nx-1) || point[1]<south || point[1]>south+dy*(ny-1)) return;
+    // Retain the current lens, clearance and overview distance.
+    [view.lon,view.lat]=point;
+    cameraChanged();
+  }
   canvas.ondblclick=e=>{
-    if (bird) { e.preventDefault(); return; }
-    const point=groundPoint(e.clientX,e.clientY);
-    if (point) { [view.lon,view.lat]=point; if (view.mode==='eye') cameraChanged(); else zoom(1/1.6); }
+    e.preventDefault();
+    // Some browsers also send a compatibility dblclick after two taps.
+    if (!bird && mouseClick && !directPointer(e)) jumpToGround(e.clientX,e.clientY);
   };
+  function finishMapTap(e,tap) {
+    const previous=lastMapTap;
+    lastMapTap=null;
+    if (!tap || e.type!=='pointerup' || e.timeStamp-tap.time>300 ||
+        Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>10) return;
+    if (previous && tap.kind===previous.kind && e.timeStamp-previous.time<=350 &&
+        Math.hypot(tap.x-previous.x,tap.y-previous.y)<=24) {
+      jumpToGround(tap.x,tap.y);
+    } else {
+      lastMapTap={...tap,time:e.timeStamp};
+    }
+  }
   canvas.oncontextmenu=e=>{
     e.preventDefault();
     // Use the native secondary click, including Control-click on macOS.
-    // Touch taps and long presses are handled by the pointer handlers.
-    if (!bird || padPointer!==null || e.pointerType==='touch' || (!e.pointerType && bird.touch)) return;
+    // Finger and pen taps and long presses are handled by the pointer handlers.
+    if (!bird || padPointer!==null || directPointer(e) || (!e.pointerType && bird.touch)) return;
     if (e.button===2 || e.ctrlKey) openFlightMenu();
   };
   // Pointer events arrive one finger at a time. Sample the pair together so
@@ -2103,14 +2102,16 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     gesture=null;
     if (pointers.size===2) {
       const [a,b]=pointers.values();
-      gesture={a,b,radius:view.radius,mode:null,frame:0};
+      gesture={a,b,mode:null,frame:0};
     }
   }
   function clearMapPointers() {
     pointers.clear();
-    grab=null;
+    grab=lastMapTap=null;
+    mouseClick=false;
     resetGesture();
   }
+  window.addEventListener('blur',clearMapPointers);
   function applyGesture() {
     const g=gesture;
     g.frame=0;
@@ -2129,20 +2130,23 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       // so vertical motion wins only when both fingers are moving together.
       if (y1*y2>0 && Math.min(Math.abs(y1),Math.abs(y2))>=3 &&
           Math.abs(dy)>=Math.max(6,Math.abs(dx),pinch/2,twist/2)) g.mode='tilt';
-      else if (pinch>=6 && pinch>=twist) g.mode='zoom';
+      else if (pinch>=6 && pinch>=twist) g.mode='travel';
       else if (twist>=6 && Math.abs(angle)>=.035) g.mode='rotate';
       else return;
-      if (g.mode!=='zoom') useCameraPosition();
+      if (g.mode!=='travel') useCameraPosition();
     }
-    if (g.mode==='zoom') {
-      // Keep the original pinch baseline, including overview transitions.
-      setZoomRadius(g.radius*Math.max(5,span)/Math.max(5,next));
-    } else {
-      if (g.mode==='tilt') view.pitch-=dy*clamp(2.4/Math.max(1,canvas.clientHeight),.003,.008);
-      else if (canTurn) view.yaw+=angle;
-      g.a=a;
-      g.b=b;
+    // Advance the baseline once per frame. A stopped pinch must not keep
+    // moving the camera, and reversing the gesture should work immediately.
+    g.a=a;
+    g.b=b;
+    if (g.mode==='travel') {
+      // 48 CSS pixels of finger separation correspond to one wheel notch.
+      const ticks=clamp((next-span)/48,-wheelBurst,wheelBurst);
+      if (ticks && Math.abs(angle)<Math.PI*.75) travelAlongView(ticks);
+      return;
     }
+    if (g.mode==='tilt') view.pitch-=dy*clamp(2.4/Math.max(1,canvas.clientHeight),.003,.008);
+    else if (canTurn) view.yaw+=angle;
     cameraChanged();
   }
   canvas.onpointerdown=e=>{
@@ -2151,6 +2155,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     canvas.focus(); canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId,[e.clientX,e.clientY]);
     grab=pointers.size===1 && !e.shiftKey ? startGrab(e.pointerId,e.clientX,e.clientY) : null;
+    mouseClick=!!grab && e.pointerType==='mouse';
+    if (grab && directPointer(e) && e.isPrimary) {
+      grab.tap={kind:e.pointerType,time:e.timeStamp,x:e.clientX,y:e.clientY};
+    } else lastMapTap=null;
     resetGesture();
   };
   canvas.onpointermove=e=>{
@@ -2159,6 +2167,11 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (!prev) return;
     const x=e.clientX,y=e.clientY,dx=x-prev[0],dy=y-prev[1];
     if (!dx && !dy) return;
+    if (grab?.tap) {
+      // Finger jitter should not pan the map between the two taps.
+      if (Math.hypot(x-grab.tap.x,y-grab.tap.y)<=10) return;
+      grab.tap=lastMapTap=null;
+    }
     pointers.set(e.pointerId,[x,y]);
     if (pointers.size>1) {
       if (gesture && !gesture.frame) gesture.frame=requestAnimationFrame(applyGesture);
@@ -2186,6 +2199,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       applyGesture();
     }
     pointers.delete(e.pointerId);
+    finishMapTap(e,grab?.tap);
     if (grab?.id===e.pointerId) grab=null;
     resetGesture();
   }
@@ -2200,10 +2214,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
         move(-motion[0]*scale,motion[1]*scale,true);
       } else pan(...motion);
       e.preventDefault(); cameraChanged();
-    } else if (['+','=','-'].includes(e.key)) { e.preventDefault(); zoom(e.key==='-'?1.3:1/1.3); }
+    }
   };
-  get('in').onclick=()=>zoom(1/1.4);
-  get('out').onclick=()=>zoom(1.4);
   function setMode(mode) {
     view.pullback=null;
     view.mode=mode;
@@ -2311,6 +2323,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (graphics.software) graphicsInfo.scrollIntoView({block:'nearest'});
   };
   async function frame() {
+    clearMapPointers();
     birdButton.disabled=true;
     if (bird) toggleBird(false,true);
     controller?.abort(); stopGround(); clockStart=Date.now(); updateSun();
