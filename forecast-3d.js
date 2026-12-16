@@ -3,7 +3,7 @@ import { msmFT3Catalog, loadMSMFT3, msmFT3Phase, msmFT3Clouds } from './archive.
 import { municipalityAt, loadAmedasStations } from './geography.js?v=1';
 
 const panel = document.querySelector('#volume-dialog');
-const body = panel.querySelector('.volume-body');
+const forecastAreas = panel.querySelectorAll('.volume-stage, .volume-control-content');
 const time = panel.querySelector('#volume-time');
 const status = panel.querySelector('#volume-catalog');
 let updating = false;
@@ -31,7 +31,7 @@ function geographicNames() {
 
 function selectSlot() {
   const slot = byTime.get(time.value);
-  body.inert = !slot;
+  for (const area of forecastAreas) area.inert = !slot;
   if (!slot) {
     if (selectedRun) viewer.clear();
     selectedRun = undefined;
