@@ -1403,9 +1403,9 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   const speedNames=['低速','標準','高速'];
   // Ramp time is for a full throw from neutral. Pitch limits are in degrees/s.
   const responses=[
-    {label:'速め', ramp:0},
-    {label:'標準', ramp:2, power:1.5, brake:3, pitchRate:36, follow:4},
-    {label:'遅め', ramp:4, power:2, brake:2, pitchRate:15, follow:2.5},
+    {label:'速め', ramp:0, pitchRate:30, follow:6},
+    {label:'標準', ramp:2, power:1.5, brake:3, pitchRate:12, follow:4},
+    {label:'遅め', ramp:4, power:2, brake:2, pitchRate:5, follow:2.5},
   ];
   const limitNames=['小','標準','最大'];
   const turnRates=[18/deg,30/deg,1.12];
@@ -1778,6 +1778,9 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const strength=clamp((radius-zone)/(.94-zone),0,1)**1.12;
     bird.x=radius ? x/radius*strength : 0;
     bird.y=radius ? y/radius*strength : 0;
+    // Soften fine mouse corrections without coupling yaw to the pitch curve.
+    // Keep a nonzero slope at neutral and full travel at either vertical edge.
+    if (mouse) bird.y*=.25+.75*Math.abs(bird.y);
     if (bird.state!=='flying') birdState('flying');
   }
   function holdCourse() {
@@ -2079,8 +2082,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       aim=Math.atan2(drop+course.distance**2/(2*earthRadius),course.distance)+.08;
     }
     const targetPitch=clamp(aim+(.17-aim)*bird.approach,-pitchLimit,pitchLimit);
-    if (responses[flightOptions.response].ramp) easeFlightPitch(targetPitch,dt);
-    else view.pitch+=(targetPitch-view.pitch)*smooth;
+    easeFlightPitch(targetPitch,dt);
     let altitude=view.focusHeight;
     const steps=Math.max(1,Math.ceil(dt*60),Math.ceil(bird.speed*dt/Math.max(.005,grid.step/6)));
     const step=dt/steps;
@@ -2102,7 +2104,6 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       if (course) altitude=Math.max(altitude,floor+bird.destination.clearance);
       if (altitude<=floor+2 && bird.boost<=0) {
         setEyeHeight(2);
-        bird.landPitch=view.pitch;
         bird.landing=0;
         bird.approach=0;
         bird.launch=-1;
@@ -2135,8 +2136,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   }
   function landingInMotion() {
     // The camera can still be levelling after the avatar has settled.
-    return bird.state==='landed' && (bird.landing<1 ||
-      (responses[flightOptions.response].ramp && Math.abs(view.pitch-.17)>.0001));
+    return bird.state==='landed' && (bird.landing<1 || Math.abs(view.pitch-.17)>.0001);
   }
   function advanceBird(now) {
     if (!bird) return false;
@@ -2170,8 +2170,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       if (landed) {
         bird.landing=Math.min(1,bird.landing+dt*(bird.queued ? 2.5 : 1)/duration.land);
         bird.fold=ease(.08,.92,bird.landing);
-        if (!responses[flightOptions.response].ramp) view.pitch=.17+(bird.landPitch-.17)*(1-ease(0,.52,bird.landing));
-        else if (wasLanded) easeFlightPitch(.17,dt); // flyStep already moved the view on touchdown.
+        if (wasLanded) easeFlightPitch(.17,dt); // flyStep already moved the view on touchdown.
         bird.climb=bird.turn=bird.bank=0;
         cameraReadoutPending=redraw=true;
       }
