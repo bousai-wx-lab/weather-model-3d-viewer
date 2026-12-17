@@ -2346,14 +2346,44 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (speed===2) return high;
     return speed<1 ? low*(normal/low)**speed : normal*(high/normal)**(speed-1);
   }
+  // Horizontal targets in km/s. Recover the former high-speed curve
+  // independently of map zoom. Hold the former near-ground minimum at 0%.
+  const highSpeedSteps=[[10,.5],[100,.8],[500,2],[1000,3],[5000,8],[10000,15],[30000,25]];
+  function highFlightRate(height) {
+    if (height<=highSpeedSteps[0][0]) return highSpeedSteps[0][1]*2.8;
+    for (let i=1;i<highSpeedSteps.length;i++) {
+      const [h,k]=highSpeedSteps[i];
+      if (height<=h) {
+        const [prev,km]=highSpeedSteps[i-1];
+        return (km+(k-km)*(height-prev)/(h-prev))*2.8;
+      }
+    }
+    return highSpeedSteps.at(-1)[1]*2.8;
+  }
+  function cruiseRate(height) {
+    return .009+height*(.0003+.0005*height/(height+5000));
+  }
+  const slowFlight=cruiseRate(2)*.2;
+  function horizontalFlightRate(height,speed) {
+    if (speed===0) return slowFlight;
+    if (speed===1) return cruiseRate(height);
+    if (speed===2) return highFlightRate(height);
+    // Monotone cubic Hermite interpolation in log speed. Share the
+    // harmonic-mean slope at 50% so the throttle has no kink there.
+    const cruise=cruiseRate(height);
+    const left=Math.log(cruise/slowFlight),right=Math.log(highFlightRate(height)/cruise);
+    const middle=2*left*right/(left+right);
+    const offset=speed-1,span=offset<0 ? left : right;
+    const rate=span+(middle-span)*(1-Math.abs(offset))**2;
+    return cruise*Math.exp(offset*rate);
+  }
   function flyStep(dt,steeringTime) {
     if (bird.levelAfterLaunch && !bird.boost) levelFlight();
     // Clearance is in metres. Flight rates are continuous across altitude
     // bands and independent of the map's distance per wheel notch.
     const height=clamp(eyeHeight(),2,20000);
-    const cruise=.009+height*(.0003+.0005*height/(height+5000)); // km/s
     const liftRate=8+.5*height; // m/s
-    const target=flightRate(cruise*.2,cruise,cruise*4,flightOptions.speed);
+    const target=horizontalFlightRate(height,flightOptions.speed);
     const vertical=flightRate(liftRate*.2,liftRate,liftRate*2,flightOptions.speed);
     const smooth=1-Math.exp(-dt*6);
     const course=bird.destination && destinationCourse(bird.destination.point);
