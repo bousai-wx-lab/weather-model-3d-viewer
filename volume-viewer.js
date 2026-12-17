@@ -1020,6 +1020,43 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     }
     label.hidden=true;
   }
+  // Fit the MSM grid with room for the marker at all four edges. Use
+  // the same north-up projection as the existing coast image.
+  const locator=get('locator'),pin=locator.querySelector('i'),showLocator=get('show-locator');
+  let locatorMap;
+  function makeLocatorMap() {
+    const [west,south,dx,dy,nx,ny]=data.surfaceGrid;
+    const width=dx*(nx-1),height=dy*(ny-1);
+    const lon=west+width/2,lat=south+height/2,kx=kmLongitude(lat);
+    const step=Math.max(width*kx,height*KM_LAT)*1.25;
+    const x=east=>.5+(east-lon)*kx/step,y=north=>.5-(north-lat)*KM_LAT/step;
+    const image=baseImage({lon,lat,kx,step,nx:2,ny:2},context.geometry,448,240);
+    const ctx=image.getContext('2d');
+    ctx.beginPath();
+    for (const line of context.geometry.prefectures ?? []) {
+      line.forEach(([east,north],i)=>{
+        const px=x(east)*image.width,py=y(north)*image.height;
+        if (i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+      });
+    }
+    ctx.lineWidth=1.5; ctx.strokeStyle='#d2f1ff91'; ctx.stroke();
+    locator.prepend(image);
+    return {x,y};
+  }
+  function locateFlight() {
+    if (locator.hidden) return;
+    const {x,y}=locatorMap;
+    const pose='translate('+(100*x(view.lon)).toFixed(3)+'%,'+(100*y(view.lat)).toFixed(3)+'%) rotate('+(-view.yaw).toFixed(4)+'rad)';
+    if (bird.locator!==pose) pin.style.transform=bird.locator=pose;
+  }
+  function syncLocator() {
+    locator.hidden=!bird || !showLocator.checked;
+    if (locator.hidden) return;
+    // All MSM forecast times share one grid. Only move the pin in flight.
+    locatorMap??=makeLocatorMap();
+    locateFlight();
+  }
+  showLocator.onchange=syncLocator;
   const flightAltitude=get('flight-altitude'), flightSpeed=get('flight-speed');
   function readout() {
     const point=[view.lon,view.lat];
@@ -1027,6 +1064,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const agl=eyeHeight();
     const ground=surfaceHeight(point), z=ground+agl;
     if (bird) {
+      locateFlight();
       const altitude=Number.isFinite(z) ? format(z)+'m' : '—';
       const landed=bird.state==='landed';
       flightAltitude.firstElementChild.textContent=landed ? '着地　標高'+format(ground)+'m' :
@@ -1982,6 +2020,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       delete dialog.dataset.bird;
       placeFlightReadings();
     }
+    syncLocator();
     if (!closing) {
       cameraChanged();
       const before=scene;

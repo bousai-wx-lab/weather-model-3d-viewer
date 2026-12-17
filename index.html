@@ -7,15 +7,15 @@
   <meta name="description" content="気象庁のMSMの3時間予報を、風・降水・雲・湿数の立体地図で見るツール。">
   <meta name="theme-color" content="#101318">
   <title>Weather Model 3D Viewer | Bousai Wx Lab</title>
-  <link rel="stylesheet" href="style.css?v=msm-buildings-2">
+  <link rel="stylesheet" href="style.css?v=flight-locator-1">
   <link rel="icon" href="bousai-wx-lab-icon.png" type="image/png">
   <meta name="referrer" content="no-referrer">
   <link rel="canonical" href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/">
   <link rel="preload" href="boundaries.json" as="fetch" crossorigin>
-  <link rel="modulepreload" href="volume-viewer.js?v=cloud-flight-1">
+  <link rel="modulepreload" href="volume-viewer.js?v=flight-locator-1">
   <link rel="modulepreload" href="volume-flight-models.js?v=flight-model-visibility-1">
   <link rel="modulepreload" href="archive.js?v=reuse-1">
-  <script type="module" src="forecast-3d.js?v=cloud-flight-1"></script>
+  <script type="module" src="forecast-3d.js?v=flight-locator-1"></script>
   <script type="module" src="analytics-consent.js?v=2"></script>
 </head>
 <body>
@@ -68,6 +68,9 @@
         <div id="volume-names" aria-label="地図上の地名"></div>
         <canvas id="volume-bird-model" width="600" height="540" aria-hidden="true" hidden></canvas>
         <div id="volume-destination" aria-hidden="true" hidden></div>
+        <div id="volume-locator" role="img" aria-label="飛行位置と機首の向き。北が上の日本地図" hidden>
+          <i aria-hidden="true"></i>
+        </div>
         <div class="volume-site">
           <strong id="volume-location"></strong>
           <strong id="volume-flight-altitude" hidden><span></span><span></span></strong>
@@ -235,6 +238,7 @@
           </section>
           <section class="volume-control-section" aria-labelledby="volume-ground-heading">
             <h3 id="volume-ground-heading">オプション</h3>
+            <label><input type="checkbox" id="volume-show-locator" aria-controls="volume-locator" autocomplete="off" checked> 飛行中の現在地マップ</label>
             <label class="volume-control-row volume-map-control">地図 <select id="volume-map"><option value="aerial">航空写真・衛星画像</option><option value="detail">詳細地図</option><option value="terrain">地形図（色別標高）</option><option value="shade">陰影起伏図</option><option value="simple">簡易地図</option></select></label>
             <div class="volume-control-row volume-height-readout">
               <label><input type="checkbox" name="buildings" checked> 3D建物</label>
@@ -282,6 +286,7 @@
             <div id="volume-key"></div>
           </details>
           <details><summary>操作・データの読み方</summary>
+            <p>飛行中は右上に北を上にした日本地図が出ます。黄色い点が現在地、矢印が機首の向きです。「オプション」の「飛行中の現在地マップ」で表示を切り替えられます。</p>
             <p>ホイールで視線に沿って前進・後退します。真下を向いたときの1目盛りで、高さは下降時に約8割、上昇時に約1.25倍になります。続けて速く回すと加速し、地表に近づくと減速します。スライダーは地表から2 m〜40,000 kmに対応し、1 kmまでは矢印キーで1 mずつ調整できます。「地表」は地上2 mです。高さの倍率は上空20 kmを超えると徐々に実寸に近づきます。</p>
             <p>地表付近では地面をドラッグして移動し、宇宙では予報範囲内で地球を回せます。Shift＋ドラッグは右で時計回り、下で見下ろします。矢印キーやW・A・S・Dで移動します。上空で地表をダブルクリックまたはダブルタップすると、その地点へ降下します。「地球を正面に」で現在地の真下を向き、「前の視点」で操作前の位置・高さ・向きに戻ります。距離の目盛りは画面中央付近の地表での目安です。中央が空のときは画面下寄りの地表を使います。</p>
             <p>地名欄で主な都市、都道府県、山、東京駅や「35.36, 138.73」のような緯度・経度を検索できます。都道府県名は都道府県庁のある都市付近へ移動します。移動できる範囲はMSMの地上予報の範囲内です。検索語と視点の履歴はこのページ内だけで扱います。</p>
