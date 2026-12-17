@@ -79,6 +79,12 @@ export function cloudSpace(overview) {
     const a=4*((5*rows+y)*width+x),b=4*(y*cols+x);
     pixels[a+1]=cuts[b+1]; pixels[a+2]=cuts[b+2]; pixels[a+3]=cuts[b+3];
   }
+  // Tiles 21..23 are free in the last row. Persist the three lower
+  // boundaries in the existing cached texture, without another sampler.
+  if (overview.bases) for (let band=0;band<3;band++) for (let y=0;y<rows;y++) {
+    const begin=4*(band*rows+y)*cols;
+    pixels.set(overview.bases.subarray(begin,begin+4*cols),4*((5*rows+y)*width+(1+band)*cols));
+  }
   // The first two tiles hold motifs, 2..17 hold interval flags. Reuse
   // tiles 18 and 19 for upper wind and low cloud rows, respectively.
   for (let y=0;y<rows;y++) {

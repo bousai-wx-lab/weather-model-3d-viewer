@@ -1,7 +1,7 @@
-import { cloudSpace, cloudSpaceGLSL, opticalLayers } from './volume-cloud-space.js?v=lean-ft3-1';
-import { cloudProjection, coverGLSL } from './volume-reprojection.js?v=reuse-1';
-import { cloudScheduler } from './volume-gpu.js?v=flight-smooth-1';
-import { gradientDirections } from './volume-clouds.js?v=reuse-1';
+import { cloudSpace, cloudSpaceGLSL, opticalLayers } from './volume-cloud-space.js?v=cloud-flight-1';
+import { cloudProjection, coverGLSL } from './volume-reprojection.js?v=cloud-flight-1';
+import { cloudScheduler } from './volume-gpu.js?v=cloud-flight-1';
+import { gradientDirections } from './volume-clouds.js?v=cloud-flight-1';
 import { camera } from './volume-ground-cpu.js?v=reuse-1';
 import { horizontalThreshold, windDrawStride, windStride } from './volume-wind-colors.js?v=lean-ft3-1';
 import { atHeight, cameraPosition, clamp, earthRadius, freezingPolygon, KM_LAT, kmLongitude, rainSource, windNode, windStep } from './volume-data.js?v=lean-ft3-1';
@@ -594,6 +594,10 @@ vec4 bakeVoxel(vec2 p) {
     vec3 direct=mix(vec3(1.,.82,.63),vec3(1.,.986,.94),warm);
     vec3 diffuse=sampleValue.y*vec3(.616,.682,.768);
     vec3 lit=diffuse+direct*(.064+.401*solar)*(.17+.83*sampleValue.y);
+    // Soft light scattered by the surrounding deck. Lift the shadow
+    // tones at each location without changing extinction or night scenes.
+    float fill=.43*smoothstep(.03,.40,incident.z);
+    lit+=fill*max(vec3(0.),vec3(.98,.99,1.)-lit);
     albedo=mix(albedo,lit,smoothstep(0.,.15,incident.z)*smoothstep(.035,.31,sampleValue.w));
   }
   // A finite slope at clear edges limits losses when a short wet
@@ -1054,7 +1058,7 @@ function createRenderer(gl,notify) {
     overview.shadow ??= opticalLayers(overview);
     overview.afterUpload?.();
     overview.volume=overview.shape=overview.bounds=overview.weather=null;
-    overview.space=overview.detail=overview.guide=null;
+    overview.bases=overview.space=overview.detail=overview.guide=null;
     overview.amount=overview.cuts=overview.cirrus=overview.streets=overview.motifs=null;
     const [west,south,dx,dy,nx,ny]=styleGrid;
     gl.uniform4f(uniforms.worldUV,(west-.5*dx-135)*91,(south-.5*dy-36)*KM_LAT,dx*nx*91,dy*ny*KM_LAT);
@@ -1256,8 +1260,10 @@ function createRenderer(gl,notify) {
       width,height,range:image(gl.NEAREST),cloud:image(gl.LINEAR),frame:gl.createFramebuffer(),depth,
     };
   }
-  function scaledTarget(target,width,height,budget,light) {
-    const scale=Math.min(1,Math.sqrt(budget/(width*height)))*(light ? .7 : 1);
+  function scaledTarget(target,width,height,budget,cloudScale,canvasScale) {
+    // Both scales refer to the original resolution. Avoid a double
+    // reduction when a small canvas already fits the cloud pixel budget.
+    const scale=Math.min(1/canvasScale,Math.sqrt(budget/(width*height)))*cloudScale;
     return cloudTarget(target,Math.max(1,Math.round(width*scale)),Math.max(1,Math.round(height*scale)));
   }
   function drawScreen(kind,opacity=1) {
@@ -1384,13 +1390,14 @@ function createRenderer(gl,notify) {
       detailed=false,pressure=false,maxPixelRatio=2,fastMotion=false) {
     groundReady=false;
     if (scheduler.busy()) return true;
-    // Use just two stable sizes. Resizing on every change of velocity would
-    // reallocate the framebuffers throughout a gesture. The first still
-    // frame restores the selected quality without rebuilding any geometry.
-    const nativeRatio=Math.min(devicePixelRatio || 1,maxPixelRatio);
-    const ratio=fastMotion ? Math.min(1.25,nativeRatio*.82) : nativeRatio;
+    // Pace uploads immediately, but begin each flight at the selected
+    // resolution. Preserve native terrain through the first high-detail step.
     const paced=staggerUploads || fastMotion;
-    const lightClouds=lightQuality || fastMotion;
+    const scale=scheduler.motionScale(paced && !lightQuality && grid && bands?.length,detailed,staggerUploads);
+    const cloudScale=lightQuality ? .7 : scale;
+    const canvasScale=Math.min(1,scale+.08);
+    const nativeRatio=Math.min(devicePixelRatio || 1,maxPixelRatio);
+    const ratio=lightQuality && fastMotion ? Math.min(1.25,nativeRatio*.82) : nativeRatio*canvasScale;
     const width = Math.max(1,Math.round(canvas.clientWidth * ratio));
     const height = Math.max(1,Math.round(canvas.clientHeight * ratio));
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
@@ -1612,10 +1619,10 @@ function createRenderer(gl,notify) {
       notify('');
       const light=view.sun ? (.48+.52*daylight)*(.71+.29*Math.sqrt(Math.max(0,view.sun[2]))) : 1;
       const key=[terrainRevision,detailed && bands.map(b=>b.remaining).join(','),width,height,view.lon,view.lat,view.pitch,view.yaw,
-        view.focusHeight,view.distance,view.near,view.lens,view.exaggeration,style.density,style.opacity,cloudRange,light,lightClouds].join('/');
+        view.focusHeight,view.distance,view.near,view.lens,view.exaggeration,style.density,style.opacity,cloudRange,light,cloudScale,canvasScale].join('/');
       if (cloudKey!==key) {
         const budget=gl.texStorage3D ? (detailed ? 1080000 : 740000) : 360000;
-        const image=imageTarget=scaledTarget(imageTarget,width,height,budget,lightClouds);
+        const image=imageTarget=scaledTarget(imageTarget,width,height,budget,cloudScale,canvasScale);
         image.aspect=height/width;
         gl.bindFramebuffer(gl.FRAMEBUFFER,image.frame);
         gl.viewport(0,0,image.width,image.height);

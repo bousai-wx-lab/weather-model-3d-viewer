@@ -164,6 +164,21 @@ float rayCeiling(vec3 mid,float halfSpan) {
   return 25.5*texture2D(cloudSpace,at).r+.02;
 }
 
+// Clip the interpolated volume at the diagnosed base on the ray itself.
+// Doing this only at voxel centres would still smear the edge vertically.
+float cloudBaseMask(vec2 uv,float z) {
+  vec3 cuts=texture2D(cloudSpace,(uv+vec2(0.,5.))/vec2(4.,6.)).gba;
+  float band=0.;
+  if (cuts.z>0. && (z+.5)*cuts.z>=12.75*cuts.x)
+    band=(z+.5)*cuts.z<12.75*cuts.y ? 1. : 2.;
+  vec4 base=texture2D(cloudSpace,(uv+vec2(1.+band,5.))/vec2(4.,6.));
+  if (base.b<1./255.) return 1.;
+  float fade=255.*base.a/base.b;
+  if (fade<.5) return 1.; // A saturated surface keeps its fog.
+  float bottom=255.*dot(base.rg,vec2(128.,1.))/base.b-512.;
+  return smoothstep(0.,fade,1000.*z-bottom);
+}
+
 vec4 integrate() {
   vec2 slope=screen/lens;
   vec3 ray=forwardAxis+rightAxis*slope.x+upAxis*slope.y;
@@ -264,7 +279,10 @@ vec4 integrate() {
     float vertical=(b+t)/norm;
     float path=interval*sqrt(max(.000001,1.-vertical*vertical*(1.-1./(relief*relief))));
     float s=2.8*voxel.a;
-    float extinction=s*(s+.24)*coverWeight(total);
+    vec2 uv=clamp(profileUV.xy+d*profileUV.zw,profileEdge,1.-profileEdge);
+    float baseMask=cloudBaseMask(uv,z);
+    if (baseMask<=0.) continue;
+    float extinction=s*(s+.24)*coverWeight(total)*baseMask;
     float tau=path*extinction*strength;
     vec3 sampleData=voxel.rgb/voxel.a;
     vec3 radiance=vec3(sampleData.r,mix(sampleData.r,sampleData.b,.48),sampleData.b);
@@ -275,7 +293,6 @@ vec4 integrate() {
     float footprint=pixelAngle*t;
     if (extinction>.002 && footprint<7.) {
       vec2 p=origin+d*vec2(${(91/rad).toFixed(6)},${(KM_LAT/rad).toFixed(6)});
-      vec2 uv=clamp(profileUV.xy+d*profileUV.zw,profileEdge,1.-profileEdge);
       vec4 form=localForm(uv,z);
       vec2 drift=.02*form.xy;
       drift.x*=91./(${KM_LAT.toFixed(7)}*max(.1,horizontal/norm));
@@ -410,7 +427,7 @@ vec4 integrate() {
       // translucent edges get a strong forward glint. Coverage, sample
       // position and accumulated optical depth are left unchanged.
       float thin=1.-smoothstep(.08,1.2,extinction);
-      vec3 reliefLight=mix(vec3(.69,.76,.86),vec3(1.12,1.10,1.06),transmission);
+      vec3 reliefLight=mix(vec3(.91,.94,.98),vec3(1.12,1.10,1.06),transmission);
       vec3 lit=radiance*reliefLight+rimLight*transmission*(.15+.85*thin);
       float depthFade=1.-smoothstep(50.,220.,t*metric);
       radiance=mix(radiance,lit,day*depthFade*smoothstep(.001,.035,extinction));

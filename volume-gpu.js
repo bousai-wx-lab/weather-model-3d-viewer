@@ -1,5 +1,5 @@
-// Vary only how many geographic slices to prepare per frame. Neither the
-// output size nor the number of samples per ray depends on timing.
+// Time the geographic build separately from the output frame. Neither
+// adjustment changes the field resolution or the samples along each ray.
 function elapsedQueries(gl) {
   const modern=typeof gl.createQuery==='function';
   const ext=gl.getExtension(modern ? 'EXT_disjoint_timer_query_webgl2' : 'EXT_disjoint_timer_query');
@@ -35,6 +35,42 @@ export function cloudScheduler(gl) {
   const queries=elapsedQueries(gl);
   const pending=[];
   let active, timer, previous;
+  let lastFrame, mode=0, level=0, blocked=false;
+  let samples=0, elapsed=0, slow=0, quick=0, lastRise=-Infinity, holdUntil=0;
+
+  // Sample only frames that cleared the GPU queue. Flight requests a new
+  // frame continuously, but sparse mouse input alone isn't evidence of lag.
+  function motionScale(moving,detailed,flying,now=performance.now()) {
+    const next=moving ? (detailed ? 2 : 1) : 0;
+    const dt=now-lastFrame, waited=blocked;
+    lastFrame=now;
+    blocked=false;
+    if (!next || next!==mode || dt>750) {
+      mode=next;
+      level=samples=elapsed=slow=quick=holdUntil=0;
+      lastRise=-Infinity;
+      return 1;
+    }
+    if (dt>0) {
+      elapsed+=Math.min(dt,160);
+      samples++;
+      if ((flying || waited) && dt>(detailed ? 42 : 36)) slow++;
+      if (dt<(detailed ? 35 : 28)) quick++;
+    }
+    // Keep high detail at a stable 30 fps. A single upload stall cannot
+    // resize a target. Back off retries if raising quality brought lag back.
+    if (samples>=6 && elapsed>=(detailed ? 850 : 650)) {
+      if (slow>=samples*.6) {
+        level=Math.min(detailed ? 4 : 3,level+1);
+        if (now-lastRise<2000) holdUntil=now+3000;
+      } else if (level && quick>=samples*.8 && now>=holdUntil) {
+        level--;
+        lastRise=now;
+      }
+      samples=elapsed=slow=quick=0;
+    }
+    return 1-level*(detailed ? .06 : .10);
+  }
 
   function measure({budget,pixels},ms) {
     if (!(ms>0) || !Number.isFinite(ms) || !(pixels>0)) return;
@@ -90,6 +126,7 @@ export function cloudScheduler(gl) {
   }
   function busy() {
     drain();
+    if (pending.length>=2) blocked=true;
     return pending.length>=2;
   }
   function begin(budget,pixels) {
@@ -126,6 +163,7 @@ export function cloudScheduler(gl) {
     previous=job;
   }
   function reset() {
+    motionScale(false);
     clearTimeout(timer);
     timer=undefined;
     if (active?.query) {
@@ -136,5 +174,5 @@ export function cloudScheduler(gl) {
     while (pending.length) dispose(pending.pop());
     build.pixels=786432;
   }
-  return {build,busy,begin,end,reset};
+  return {build,busy,begin,end,reset,motionScale};
 }

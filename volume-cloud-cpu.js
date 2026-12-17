@@ -1,5 +1,7 @@
 import { clamp, earthRadius, KM_LAT } from './volume-data.js?v=lean-ft3-1';
 
+import { baseTransmissionMask } from './volume-clouds.js?v=cloud-flight-1';
+
 const radians = Math.PI / 180;
 const fields = new WeakMap();
 const buffers = new WeakMap();
@@ -172,6 +174,7 @@ export function paintClouds(image,view,style,overview,scene) {
   const extinction=style.density*style.opacity;
   const sun=view.sun, sunHeight=sun ? Math.max(0,sun[2]) : 0;
   const daylight=sun ? (.48+.52*clamp((sun[2]+.12)*3,0,1))*(.71+.29*Math.sqrt(sunHeight)) : 1;
+  const fill=sun ? .42*clamp((sunHeight-.03)/.36,0,1) : 0;
   const warmth=sun ? clamp((.45-sunHeight)*3,0,1)*Math.min(1,sunHeight*12) : 0;
   const lensX=scene.width/scene.height/view.lens;
   const grid=opticalGrid(image), values=grid.values;
@@ -266,7 +269,7 @@ export function paintClouds(image,view,style,overview,scene) {
           if (z<roof) texture+=core*1.9*fibres(px,py,.16*z,axisX,axisY);
         }
         const sigma=density*cover*(.72+.28*cover)*Math.max(.02,1+1.52*texture)*
-          layerRatio(overview,lon,lat,z,column,tx,ty);
+          layerRatio(overview,lon,lat,z,column,tx,ty)*baseTransmissionMask(overview,gx,gy,z);
         if (sigma<=0) continue;
         const sky=interpolate(light,p,q,p+nextRow,q+nextRow,tx,ty,tz)/density;
         const radial=(b+a*t)/radius;
@@ -333,7 +336,8 @@ export function paintClouds(image,view,style,overview,scene) {
       const streak=fibres(px,py,.43*z,ax,ay);
       const contrast=((.08+.57*core)*plume+.49*(1-core)*streak)/(1+.22*footprint)+.35*core*edge;
       const radiance=(values[a+1]*wa+values[b+1]*wb+values[c+1]*wc+values[d+1]*wd)/alpha;
-      const value=255*daylight*clamp(radiance+.2*contrast,.36,1.06), pixel=4*(y*width+x);
+      const shade=clamp(radiance+.2*contrast,.36,1.06);
+      const value=255*daylight*(shade+fill*Math.max(0,.92-shade)), pixel=4*(y*width+x);
       data[pixel]=value*(.94+.06*warmth);
       data[pixel+1]=value*(.965-.05*warmth);
       data[pixel+2]=value*(1-.17*warmth);

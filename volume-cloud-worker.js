@@ -1,12 +1,12 @@
-import { cloudFieldSampler } from './volume-density.js?v=reuse-1';
-import { resolveCloudImage, traceRows } from './volume-ray.js?v=reuse-1';
+import { cloudFieldSampler } from './volume-density.js?v=cloud-flight-1';
+import { resolveCloudImage, traceRows } from './volume-ray.js?v=cloud-flight-1';
 
 // One immutable forecast per worker. A change of view can supersede a strip
 // without waiting for the other rows or transferring the atlases again.
 // The interactive viewer uses one short-lived worker per forecast. Inputs
 // are copied in small batches so the viewer retains the wind samples.
-import { cloudOverview, estimateClouds } from './volume-clouds.js?v=reuse-1';
-import { cloudSpace, opticalLayers } from './volume-cloud-space.js?v=lean-ft3-1';
+import { cloudOverview, estimateClouds } from './volume-clouds.js?v=cloud-flight-1';
+import { cloudSpace, opticalLayers } from './volume-cloud-space.js?v=cloud-flight-1';
 const maxPacked=12*1024*1024;
 const maxExpanded=64*1024*1024;
 

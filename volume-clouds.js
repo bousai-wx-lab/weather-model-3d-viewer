@@ -881,6 +881,9 @@ export async function cloudOverview(field, total, grid, covers, current=()=>true
   const width=Math.ceil((field.nx-1)/strideX)+1,height=Math.ceil((field.ny-1)/strideY)+1;
   const cells=width*height;
   const cuts=new Uint8Array(4*cells);
+  // One diagnosed lower boundary per pressure band, independent of the
+  // much coarser vertical density bins. Keep disconnected layers apart.
+  const bases=new Uint8Array(3*4*cells);
   const {detail,source}=layerDetail(field,covers,strideX,strideY);
   const motifs=new Uint8Array(8*cells);
   // The double-angle axis cannot distinguish upstream from downstream.
@@ -937,6 +940,18 @@ export async function cloudOverview(field, total, grid, covers, current=()=>true
       if (parts.length) {
         upperEdges[y*width+x]=storeCloudProfile(volume,shape,bounds,weather,width,height,x,y,parts,column,profileScratch,turret,transitionScratch);
         for (const part of parts) {
+          // Parts arrive bottom first. A deck spanning a pressure cut keeps
+          // its actual base, never a second edge at the cut. Metres above
+          // -512 m in two bytes, plus valid support and transition depth.
+          const pos=4*(part.band*cells+cell);
+          if (!bases[pos+2]) {
+            const floor=part.bottom ?? part.base;
+            const metres=clamp(Math.round(floor+512),0,32767);
+            bases[pos]=metres>>7;
+            bases[pos+1]=metres&127;
+            bases[pos+2]=255;
+            bases[pos+3]=part.fog ? 0 : Math.round(clamp(((part.ceiling ?? part.top)-floor)*.12,6,35));
+          }
           volumeTop=Math.max(volumeTop,part.top);
           volumeTypes.add(cloudLabel(part));
         }
@@ -1052,8 +1067,34 @@ export async function cloudOverview(field, total, grid, covers, current=()=>true
     if (j>0) contourRow(guide,grid[4],grid[5],j-1,aspect);
     if (j===grid[5]-1) contourRow(guide,grid[4],grid[5],j,aspect);
   }
-  return {grid,amount,guide,styleGrid,fieldGrid,detail,cuts,weather,motifs,cirrus,streets,patterns,systems,volume,shape,bounds,volumeTop,volumeTypes,
+  return {grid,amount,guide,styleGrid,fieldGrid,detail,cuts,bases,weather,motifs,cirrus,streets,patterns,systems,volume,shape,bounds,volumeTop,volumeTypes,
     hasTotal:validCells>0};
+}
+
+// Match the per-ray limit in WebGL. Interpolate only diagnosed columns,
+// including the width of the short fade *above* the base (zero for fog).
+export function baseTransmissionMask(overview,x,y,z) {
+  const {bases,cuts,styleGrid}=overview;
+  if (!bases) return 1;
+  const cols=styleGrid[4],rows=styleGrid[5];
+  x=clamp(x,0,cols-1); y=clamp(y,0,rows-1);
+  const i=Math.floor(x),j=Math.floor(y);
+  const right=i+1<cols ? 4 : 0,up=j+1<rows ? 4*cols : 0;
+  const fx=x-i,fy=y-j;
+  function read(bytes,n) {
+    return (1-fy)*((1-fx)*bytes[n]+fx*bytes[n+right])+
+      fy*((1-fx)*bytes[n+up]+fx*bytes[n+up+right]);
+  }
+  const p=4*(j*cols+i), w=read(cuts,p+3);
+  const band=!w || (z+.5)*w<12.75*read(cuts,p+1) ? 0 :
+    (z+.5)*w<12.75*read(cuts,p+2) ? 1 : 2;
+  const a=p+4*band*cols*rows, support=read(bases,a+2);
+  if (support<1) return 1;
+  const fade=255*read(bases,a+3)/support;
+  if (fade<.5) return 1;
+  const bottom=255*(128*read(bases,a)+read(bases,a+1))/support-512;
+  const t=clamp((1000*z-bottom)/fade,0,1);
+  return t*t*(3-2*t);
 }
 
 // Trilinear samples of the same 8 x 8 altitude atlas as the GPU renderer.
@@ -1103,6 +1144,7 @@ export function cloudImageRows(image,firstRow,endRow,view,style,overview,depth,d
   const top=earthRadius+scale*Math.min(24,overview.volumeTop/1000+.65);
   const bottom=earthRadius-.5*scale;
   const light=view.sun ? (.48+.52*clamp((view.sun[2]+.12)*3,0,1))*(.71+.29*Math.sqrt(Math.max(0,view.sun[2]))) : 1;
+  const fill=view.sun ? .36*clamp((view.sun[2]-.03)/.36,0,1) : 0;
   const steps=width*height<=18000 ? 20 : 64;
   const aspect=depthWidth/depthHeight;
   for (let y=firstRow;y<endRow;y++) {
@@ -1166,11 +1208,13 @@ export function cloudImageRows(image,firstRow,endRow,view,style,overview,depth,d
         const edge=cloudNoise(.27*px+bank,.27*py-bank,1.7*z);
         const texture=.62*bank+.38*edge;
         const occupied=clamp(2.3*(Math.min(layer,cover)+.55*texture-.24),0,1);
-        const sigma=3*mass*mass/(255*support)*occupied*(1+.65*texture)/Math.max(.18,layer);
+        const sigma=3*mass*mass/(255*support)*occupied*(1+.65*texture)/Math.max(.18,layer)*
+          baseTransmissionMask(overview,gx,gy,z);
         const vertical=(b+a*t)/radius;
         const path=interval*Math.sqrt(Math.max(0,a-vertical*vertical*(1-1/(scale*scale))));
         const loss=transmission*(1-Math.exp(-path*sigma*style.density*style.opacity));
-        radiance+=loss*clamp(.49+.49*sky+.15*texture,.4,1.04);
+        const value=clamp(.49+.49*sky+.15*texture,.4,1.04);
+        radiance+=loss*(value+fill*Math.max(0,.92-value));
         transmission-=loss;
       }
       const alpha=1-transmission;

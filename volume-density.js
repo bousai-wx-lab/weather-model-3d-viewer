@@ -1,6 +1,6 @@
 // Worker implementation of the cloud field in volume-render.js. Keep the
 // octave coordinates and gradient hash identical across both renderers.
-import { gradientDirections } from './volume-clouds.js?v=reuse-1';
+import { baseTransmissionMask, gradientDirections } from './volume-clouds.js?v=cloud-flight-1';
 import { clamp, KM_LAT } from './volume-data.js?v=lean-ft3-1';
 
 const radians = Math.PI / 180;
@@ -286,7 +286,9 @@ export function cloudFieldSampler(overview,sun=[0,0,1]) {
     const condensate=smooth(.38,.89,wet)*(1-ice)*(.3+.7*fringe);
     body*=1+condensate*(.94+2.6*activity)*smooth(.15,.92,occupied);
     body*=1+1.6*frayed*occupied*smooth(.11,.53,wet);
-    const sigma=mass/Math.max(.13,layerCover)*body*mix(.47+1.65*activity+.86*thin+.74*broken,.14,ice)
+    const baseMask=baseTransmissionMask(overview,cellX,cellY,z);
+    if (!baseMask) return 0;
+    const sigma=baseMask*mass/Math.max(.13,layerCover)*body*mix(.47+1.65*activity+.86*thin+.74*broken,.14,ice)
       *smooth(0,.13,total);
     if (!lighting) return sigma;
 

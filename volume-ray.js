@@ -38,6 +38,7 @@ export function traceRows(image, firstRow, endRow, view, style, overview, depth,
   const light = sun ? (.48 + .52 * clamp((elevation + .12) * 3, 0, 1)) *
     (.71 + .29 * Math.sqrt(Math.max(0, elevation))) : 1;
   const warm = smooth(.12, .6, elevation), daylight = smooth(0, .15, elevation);
+  const fill = .43 * smooth(.03, .40, elevation);
   const greenSun = .82 + .166 * warm, blueSun = .63 + .31 * warm;
   for (let y = firstRow; y < endRow; y++) {
     // In the full pass, resolve a regular half-size image first. The
@@ -117,9 +118,10 @@ export function traceRows(image, firstRow, endRow, view, style, overview, depth,
           const solar = preview ? Math.exp(-.68 * 1.09 * sigma) : sampler.sunTransmission(lon, lat, z, sigma, sun);
           const direct = (.064 + .401 * solar) * (.17 + .83 * brightness);
           const f = daylight * smooth(.035, .31, sigma);
-          r += f * (.616 * brightness + direct - r);
-          g += f * (.682 * brightness + greenSun * direct - g);
-          bLight += f * (.768 * brightness + blueSun * direct - bLight);
+          const lr=.616*brightness+direct, lg=.682*brightness+greenSun*direct, lb=.768*brightness+blueSun*direct;
+          r += f * (lr + fill*Math.max(0,.98-lr) - r);
+          g += f * (lg + fill*Math.max(0,.99-lg) - g);
+          bLight += f * (lb + fill*Math.max(0,1-lb) - bLight);
         }
         red += r * weight;
         green += g * weight;

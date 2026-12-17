@@ -6,15 +6,15 @@ import { createCityScene } from './urban-scene.js?v=msm-buildings-2';
 import { flightRenderer } from './volume-flight-render.js?v=flight-mobile-1';
 import { flightModels } from './volume-flight-models.js?v=flight-model-visibility-1';
 import { oceanGrid } from './volume-cloud-patterns.js?v=reuse-1';
-import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=reuse-1';
-import { canvasGraphics } from './volume-canvas.js?v=msm-plateau-1';
+import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=cloud-flight-1';
+import { canvasGraphics } from './volume-canvas.js?v=cloud-flight-1';
 import { createPlaceLabels } from './volume-labels.js?v=msm-city-1';
 import { groundLineOpacity,createGroundLineOverlay,createGroundImagery,groundMap,loadElevation,pressureOverlay,createSeaMask } from './volume-ground.js?v=msm-city-1';
 import { camera } from './volume-ground-cpu.js?v=reuse-1';
 import { createVolumeCoast } from './volume-coast.js?v=reuse-1';
 import { elementScale, gridSample } from './layers.js?v=gsm-native-times';
 import { atHeight, cameraPosition, clamp, columnAt, groundIntersection, earthRadius, KM_LAT, kmLongitude, sunDirection, volumeGrid } from './volume-data.js?v=lean-ft3-1';
-import { amedasGeometry, baseImage, flightPrecipitation, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=msm-plateau-1';
+import { amedasGeometry, baseImage, flightPrecipitation, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=cloud-flight-1';
 import { createWindColors, horizontalThreshold, tipDefaults, windStride } from './volume-wind-colors.js?v=lean-ft3-1';
 
 const phases = elementScale('precipitation_phase');
@@ -622,7 +622,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   // The native frame cache owns the lifetime of these entries (two times).
   // A reloaded forecast, even with the same label, has a new air object.
   let cloudFrames=new WeakMap();
-  const cloudWorkerURL=new URL('./volume-cloud-worker.js?v=reuse-1',import.meta.url);
+  const cloudWorkerURL=new URL('./volume-cloud-worker.js?v=cloud-flight-1',import.meta.url);
 
   // Hand off discarded atlas buffers only after WebGL has taken every
   // texture. The first cloud image never waits for compression.
