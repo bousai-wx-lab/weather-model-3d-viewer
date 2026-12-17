@@ -454,7 +454,11 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
         overlay.draw(graphics,view,lines,color.value,width.valueAsNumber,opacity);
       }
       if (grid && scene) places.draw(view);
-      if (bird?.destination) drawDestination();
+      if (bird) {
+        // Input must use the last displayed camera, even when the next frame is queued.
+        bird.displayedView=Object.assign(bird.displayedView ?? {},view);
+        if (bird.destination) drawDestination();
+      }
     }
   }
   function isAnimated() {
@@ -1593,10 +1597,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const scale=reliefAt(eyeHeight(),Number(get('relief').value));
     view.pitch=Math.max(view.pitch,lookLimit(eyeHeight(),scale,earthRadius));
   }
-  function screenRay(clientX,clientY) {
+  function screenRay(clientX,clientY,lens=view.lens) {
     const rect=canvas.getBoundingClientRect();
-    const h=(2*(clientX-rect.left)-rect.width)/rect.height/view.lens;
-    const v=(1-2*(clientY-rect.top)/rect.height)/view.lens;
+    const h=(2*(clientX-rect.left)-rect.width)/rect.height/lens;
+    const v=(1-2*(clientY-rect.top)/rect.height)/lens;
     return {h,v};
   }
   function groundPoint(clientX,clientY,elevation=surfaceHeight) {
@@ -1840,9 +1844,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   // Remember the view at first contact, but skip the terrain search for
   // drags and long presses. The camera may travel far before finger-up.
   function flightRay(clientX,clientY) {
-    const {h,v}=screenRay(clientX,clientY);
-    const cp=Math.cos(view.pitch),sp=Math.sin(view.pitch),forward=cp+v*sp;
-    return {...view,yaw:view.yaw-Math.atan2(h,forward),
+    const frame=bird?.displayedView ?? view;
+    const {h,v}=screenRay(clientX,clientY,frame.lens);
+    const cp=Math.cos(frame.pitch),sp=Math.sin(frame.pitch),forward=cp+v*sp;
+    return {...frame,yaw:frame.yaw-Math.atan2(h,forward),
       pitch:Math.atan2(sp-v*cp,Math.hypot(h,forward))};
   }
   function flightPoint(ray) {
@@ -1883,12 +1888,16 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       showLockStatus('予報範囲内の地点を選んでください');
       return;
     }
-    bird.destination={point,clearance:clamp(eyeHeight(),5,50)};
+    bird.destination={point,range:destinationCourse(point).distance};
+    bird.edge=false;
+    birdStatus.textContent='';
+    bird.boost=0;
     bird.x=bird.y=bird.turn=bird.climb=bird.approach=0;
     bird.heldSlope=bird.resumePoint=null;
     bird.levelAfterLaunch=false;
     bird.steerTime=performance.now();
     if (bird.state!=='flying') birdState('flying');
+    else updateFlightState();
     showLockStatus(lockMessage());
     refresh();
   }
@@ -1904,7 +1913,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const pos=projection.screen(p);
     marker.hidden=!(p.depth>view.near && pos.x>=0 && pos.x<=width && pos.y>=0 && pos.y<=height);
     if (!marker.hidden) marker.style.transform='translate('+pos.x+'px,'+pos.y+'px)';
-    const km=destinationCourse(point).distance;
+    const km=Math.hypot(destinationCourse(point).distance,
+      (view.focusHeight-landingFloor(point)-2)/1000);
     const value='残り '+(km<1 ? Math.ceil(km*1000)+' m' : km.toFixed(1)+' km');
     if (lockRange.textContent!==value) lockRange.textContent=value;
   }
@@ -2009,7 +2019,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       setEyeHeight(clamp(eyeHeight(),12,high));
       bird={phase:0,effort:0,turn:0,bank:0,climb:0,x:0,y:0,fold:0,boost:0,gust:0,wind:0,sampleIn:0,speed:0,
         rise:0,heldSlope:null,flightAngle:0,pitchLag:0,diveBlend:0,flare:0,
-        approach:0,landing:-1,launch:-1,launchGuard:0,queued:false,
+        approach:0,landing:-1,launch:-1,queued:false,
         touch:matchMedia('(pointer: coarse)').matches};
       birdState('ready');
       showFlightOptions();
@@ -2248,7 +2258,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     }
     if (bird.tapStart && Math.hypot(bird.tapStart.x-e.clientX,bird.tapStart.y-e.clientY)>12) bird.tapStart=null;
     if (bird.touch && bird.state==='paused') return;
-    if (bird.state==='landed' || bird.tapStart?.pending) return;
+    if (bird.state==='landed' || bird.tapStart?.pending || bird.tapStart?.ray) return;
     if (bird.destination) {
       bird.lastPointer={x:e.clientX,y:e.clientY};
       if (bird.state==='paused') birdState('flying');
@@ -2273,7 +2283,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
         Math.hypot(start.x-e.clientX,start.y-e.clientY)>12) return;
     if (start.resume) resumeCourse();
     else if (bird.state==='landed') takeOff();
-    else if (!bird.launchClimb && performance.now()>=bird.launchGuard && start.destination===bird.destination) {
+    else if (start.destination===bird.destination) {
       toggleDestination(e,start.ray ? flightPoint(start.ray) : null);
     }
   });
@@ -2330,7 +2340,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     // Queue a launch during touchdown and absorb a second tap from the old gesture.
     if (bird.landing<1) { bird.queued=true; return; }
     bird.queued=false;
-    bird.launchGuard=performance.now()+400;
+    showLockStatus('');
     bird.landing=-1;
     bird.touchdown=null;
     bird.flightAngle=bird.pitchLag=bird.diveBlend=bird.flare=0;
@@ -2416,7 +2426,93 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const rate=span+(middle-span)*(1-Math.abs(offset))**2;
     return cruise*Math.exp(offset*rate);
   }
+  // The last two metres are the normal eye height of a landed pilot.
+  // Use the same two terrain sources as the camera, including streamed detail.
+  function landingFloor(point) {
+    return Math.max(surfaceHeight(point)||0,renderedHeight(point)||0);
+  }
+  function touchDown() {
+    setEyeHeight(2);
+    bird.touchdown=bird.pose;
+    bird.landing=0;
+    bird.approach=0;
+    bird.launch=-1;
+    bird.boost=bird.speed=bird.rise=0;
+    birdState('landed');
+  }
+  function flyToDestination(dt) {
+    const {point,range}=bird.destination;
+    const course=destinationCourse(point);
+    const distance=course.distance;
+    const height=eyeHeight(), throttle=flightOptions.speed/2;
+    const start=view.focusHeight;
+    const end=landingFloor(point)+2;
+    const drop=start-end;
+
+    // Never steer past a nearby target while turning. A click straight
+    // down has no bearing, so retain the heading for the vertical leg.
+    const error=distance<.00001 ? 0 : course.error;
+    const turn=clamp(error,-Math.PI*dt,Math.PI*dt);
+    view.yaw-=turn;
+    bird.turn=turn/(Math.PI*dt);
+    const smooth=1-Math.exp(-dt*6);
+    bird.bank+=(bird.turn*1.04-bird.bank)*smooth;
+    const alignment=Math.max(0,Math.cos(error-turn))**2;
+
+    // Keep a long automatic leg practical even at minimum throttle.
+    // Respect the altitude's speed ceiling, and brake on final approach.
+    const cruise=Math.max(horizontalFlightRate(height,flightOptions.speed),
+      Math.min(highFlightRate(height),range/(45-35*throttle)));
+    const speed=Math.min(bird.speed+(cruise-bird.speed)*smooth,highFlightRate(height),
+      Math.sqrt(4*cruise*distance));
+    // Spend the same fraction of the remaining horizontal and vertical
+    // distances. Limit the descent independently for steep / vertical
+    // approaches, easing to a stop in the last few metres.
+    const rate=.65+2.1*throttle;
+    const vertical=Math.abs(drop)*-Math.expm1(-rate*dt)+
+      Math.min(35*rate,Math.sqrt(75*Math.abs(drop)))*dt;
+    const fraction=Math.min(1,distance<.00001 ? 1 : speed*dt*alignment/distance,
+      Math.abs(drop)<.01 ? 1 : vertical/Math.abs(drop));
+    const travel=distance*fraction;
+    bird.speed=travel/dt;
+    const steps=start>12000 && start-drop*fraction>12000 ? 1 :
+      Math.max(1,Math.ceil(travel/Math.max(.005,grid.step/6)));
+    const lon=view.lon,lat=view.lat;
+    let altitude=start;
+    for (let i=1;i<=steps;i++) {
+      const along=fraction*i/steps;
+      const final=along===1;
+      // Interpolate inside the rectangular forecast domain, even along an edge.
+      view.lon=final ? point[0] : lon+(point[0]-lon)*along;
+      view.lat=final ? point[1] : lat+(point[1]-lat)*along;
+      // A ridge may raise the flight path, never end the lock. Follow
+      // the descent budget even if the ground drops away behind it.
+      const here=[view.lon,view.lat];
+      const margin=Math.min(20,Math.max(1,height-2),40*distance*(1-along));
+      const base=surfaceHeight(here)||0;
+      altitude=Math.max(altitude-drop*fraction/steps,Math.max(base,renderedHeight(here)||0)+2+margin);
+      setEyeHeight(Math.min(20000,altitude-base));
+    }
+    if (fraction===1 && altitude<=end+.01) {
+      touchDown();
+      showLockStatus('目的地に着地');
+    } else {
+      bird.rise=(altitude-start)/dt;
+      bird.boost=0;
+      const grade=Math.atan2(bird.rise*view.exaggeration,Math.max(1e-6,bird.speed*1000));
+      followFlightAngle(grade,grade,dt);
+      const remaining=distance-travel;
+      const arc=remaining/earthRadius;
+      const radius=earthRadius+(end-2)*view.exaggeration/1000;
+      const below=(altitude-end+2)*view.exaggeration/1000+2*radius*Math.sin(arc/2)**2;
+      const aim=Math.atan2(below,radius*Math.sin(arc));
+      easeFlightPitch(clamp(aim+.075,-Math.PI/2,Math.PI/2),dt);
+      bird.flare=1-ease(0,1,Math.max(remaining/.04,Math.abs(altitude-end)/18));
+    }
+    cameraChanged();
+  }
   function flyStep(dt,steeringTime) {
+    if (bird.destination) return flyToDestination(dt);
     if (bird.levelAfterLaunch && !bird.boost) levelFlight();
     // Clearance is in metres. Flight rates are continuous across altitude
     // bands and independent of the map's distance per wheel notch.
@@ -2425,18 +2521,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const target=horizontalFlightRate(height,flightOptions.speed);
     const vertical=flightRate(liftRate*.2,liftRate,liftRate*2,flightOptions.speed);
     const smooth=1-Math.exp(-dt*6);
-    const course=bird.destination && destinationCourse(bird.destination.point);
     // Keep the selected response and soften full turns at cruising altitude.
     const turnRate=turnRates[flightOptions.turn]*(1-.5*height/(height+2500));
-    if (course) bird.x=Math.sign(course.error);
     // Don't catch up with a burst of input after a stalled frame.
     advanceSteering(Math.min(steeringTime,dt),smooth);
-    if (course) {
-      // Use the selected steering response, stopping exactly on the bearing.
-      const needed=course.error/(turnRate*dt);
-      bird.turn=clamp(bird.turn,Math.min(0,needed),Math.max(0,needed));
-      course.remaining=Math.abs(course.error-bird.turn*turnRate*dt);
-    }
     bird.bank+=(bird.turn*1.04-bird.bank)*smooth;
     const holding=bird.heldSlope!==null;
     bird.boost=Math.max(0,bird.boost-dt);
@@ -2457,28 +2545,16 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     bird.approach=Math.max(approach,bird.approach*Math.exp(-dt*9));
     const braking=avatar.value==='airplane' ? .38 : .78;
     bird.speed+=(target*(1-braking*bird.approach)-bird.speed)*smooth;
-    if (course && course.remaining>1e-6) {
-      // Leave room to complete close turns instead of circling nearby points.
-      const turnSpeed=course.distance*turnRate/(2*course.remaining);
-      bird.speed=Math.min(bird.speed,turnSpeed*Math.max(0,Math.cos(course.remaining)));
-    }
     const maxRise=maxSlope*bird.speed;
     bird.rise=holding ? bird.heldSlope*bird.speed : clamp(requestedRise,-maxRise,maxRise);
     // Look along the same bearing and vertical scale as the flight path.
     // Retain a little foreground at level flight for visual orientation.
-    const forward=Math.max(1e-6,bird.speed)*1000;
-    const slope=Math.atan2(bird.rise*view.exaggeration,forward);
+    const slope=Math.atan2(bird.rise*view.exaggeration,Math.max(1e-6,bird.speed)*1000);
     const lookDown=.12*(1-Math.abs(bird.climb));
-    let aim=holding ? view.pitch : lookDown-slope;
-    if (course) {
-      // Look toward the ground marker without diving into the terrain.
-      const drop=(view.focusHeight-(renderedHeight(bird.destination.point)||0))*view.exaggeration/1000;
-      aim=Math.atan2(drop+course.distance**2/(2*earthRadius),course.distance)+.08;
-    }
+    const aim=holding ? view.pitch : lookDown-slope;
     const targetPitch=clamp(aim+(.17-aim)*bird.approach,-pitchLimit,pitchLimit);
     easeFlightPitch(targetPitch,dt);
-    const initialAltitude=view.focusHeight;
-    let altitude=initialAltitude;
+    let altitude=view.focusHeight;
     const steps=Math.max(1,Math.ceil(dt*60),Math.ceil(bird.speed*dt/Math.max(.005,grid.step/6)));
     const step=dt/steps;
     for (let i=0;i<steps;i++) {
@@ -2496,38 +2572,22 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       altitude+=bird.rise*step;
       const point=[view.lon,view.lat], base=surfaceHeight(point)||0;
       const floor=Math.max(base,renderedHeight(point)||0);
-      if (course) altitude=Math.max(altitude,floor+bird.destination.clearance);
       if (altitude<=floor+2 && bird.boost<=0) {
-        setEyeHeight(2);
-        // A rising ridge can intercept level flight without warning. Keep
-        // the last airborne pose so the flare can finish before the squat.
-        bird.touchdown=bird.pose;
-        bird.landing=0;
-        bird.approach=0;
-        bird.launch=-1;
-        bird.speed=0;
-        birdState('landed');
+        touchDown();
         break;
       }
       altitude=Math.max(floor+2,altitude);
       setEyeHeight(Math.min(20000,altitude-base));
     }
     if (bird.state==='flying') {
-      const grade=course ? Math.atan2((altitude-initialAltitude)*view.exaggeration,
-        forward*dt) : slope>0 && eyeHeight()>=20000 ? 0 : slope;
+      const grade=slope>0 && eyeHeight()>=20000 ? 0 : slope;
       const path=clamp(grade,-pitchLimit,pitchLimit);
-      followFlightAngle(path,holding || course ? path : lookDown-view.pitch,dt);
+      followFlightAngle(path,holding ? path : lookDown-view.pitch,dt);
       // A flare is visible before contact even on fast, near-vertical passes.
       // The physical landing check and flight speed remain independent.
       const timeToGround=bird.rise<0 ? clearance/(-bird.rise) : Infinity;
-      const braking=course?0:Math.max(bird.approach,1-ease(.06,.68,timeToGround));
+      const braking=Math.max(bird.approach,1-ease(.06,.68,timeToGround));
       bird.flare+=(braking-bird.flare)*(1-Math.exp(-dt*(braking>bird.flare?11:6)));
-    }
-    if (course && bird.destination) {
-      // The target may lie between frames, especially at high speed.
-      if (course.distance<=.002 || (course.remaining<1e-6 && course.distance<=bird.speed*dt+.002)) {
-        releaseDestination('目的地に到着・ロックオン解除');
-      }
     }
     cameraChanged();
   }
