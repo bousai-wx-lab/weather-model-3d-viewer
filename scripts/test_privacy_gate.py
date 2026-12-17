@@ -11,6 +11,13 @@ import privacy_gate as gate
 def check():
     rules = json.loads(gate.ALLOWLIST_PATH.read_text())
     identity = rules["allowed_git_identities"][0]
+    decoder = "draco/draco_decoder_gltf.wasm"
+    wasm = (gate.ROOT / decoder).read_bytes()
+    record = next(r for r in rules["allowed_binary_assets"] if r["path"] == decoder)
+    assert not gate.validate_binary_asset(decoder, wasm, record)
+    changed = wasm[:-1] + bytes([wasm[-1] ^ 1])
+    assert gate.validate_binary_asset(decoder, changed, dict(record, sha256=gate.digest_bytes(changed)))
+    assert gate.validate_binary_asset("om-codec/om_file_format.web.wasm", wasm, record)
     parent = os.environ.get("RUNNER_TEMP") or str(gate.ROOT.parent / "private")
     with tempfile.TemporaryDirectory(prefix="privacy-fixture-", dir=parent) as tmp, patch.object(gate, "ROOT", Path(tmp)):
         git = gate.run_git

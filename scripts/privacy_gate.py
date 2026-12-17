@@ -271,6 +271,14 @@ def validate_binary_asset(path_label: str, data: bytes, record: dict) -> list[st
             findings.append(f"invalid area summary: {path_label}")
         return findings
     if record.get("mime_type") == "application/wasm":
+        if path_label == "draco/draco_decoder_gltf.wasm":
+            # Only the stock draco3dgltf 1.5.9 decoder. Its export names
+            # and the bindings in plateau-draco.js are version-specific.
+            if (data[:8] != b"\x00asm\x01\x00\x00\x00"
+                    or len(data) != 183697
+                    or digest_bytes(data) != "39b78cec9398af525d76f7eecf336ccf829891cec9524905e55fe686499834bf"):
+                findings.append(f"unexpected Draco decoder binary: {path_label}")
+            return findings
         if (path_label != "om-codec/om_file_format.web.wasm"
                 or data[:8] != b"\x00asm\x01\x00\x00\x00"
                 or len(data) != 2107536

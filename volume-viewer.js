@@ -2,19 +2,19 @@ import { coordinateLabel, surfaceCourse, surfaceOffset, wrapLongitude } from './
 import { bindPlaceSearch } from './place-search.js?v=msm-city-1';
 import { acceleration, fromSlider, globeTurn, heightText, levelStep, lookLimit, maximumHeight,
   reliefAt, spaceBlend, toSlider, travelLimit } from './globe-navigation.js?v=msm-city-1';
-import { createCityScene } from './urban-scene.js?v=msm-city-1';
+import { createCityScene } from './urban-scene.js?v=msm-plateau-1';
 import { flightRenderer } from './volume-flight-render.js?v=flight-mobile-1';
 import { flightModels } from './volume-flight-models.js?v=flight-model-visibility-1';
 import { oceanGrid } from './volume-cloud-patterns.js?v=reuse-1';
 import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=reuse-1';
-import { canvasGraphics } from './volume-canvas.js?v=msm-city-1';
+import { canvasGraphics } from './volume-canvas.js?v=msm-plateau-1';
 import { createPlaceLabels } from './volume-labels.js?v=msm-city-1';
 import { groundLineOpacity,createGroundLineOverlay,createGroundImagery,groundMap,loadElevation,pressureOverlay,createSeaMask } from './volume-ground.js?v=msm-city-1';
 import { camera } from './volume-ground-cpu.js?v=reuse-1';
 import { createVolumeCoast } from './volume-coast.js?v=reuse-1';
 import { elementScale, gridSample } from './layers.js?v=gsm-native-times';
 import { atHeight, cameraPosition, clamp, columnAt, groundIntersection, earthRadius, KM_LAT, kmLongitude, sunDirection, volumeGrid } from './volume-data.js?v=lean-ft3-1';
-import { amedasGeometry, baseImage, flightPrecipitation, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=msm-city-1';
+import { amedasGeometry, baseImage, flightPrecipitation, terrainMesh, volumeGraphics, weatherGeometry, windGeometry } from './volume-render.js?v=msm-plateau-1';
 import { createWindColors, horizontalThreshold, tipDefaults, windStride } from './volume-wind-colors.js?v=lean-ft3-1';
 
 const phases = elementScale('precipitation_phase');
@@ -141,10 +141,12 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (!data || bird) return;
     remember();
     setMode('eye');
-    view.lon=139.7621; view.lat=35.6761;
-    view.pitch=.32; view.yaw=-.68;
+    // Look along the open approach from the Imperial Palace so nearby
+    // towers don't obscure the station facade and roof.
+    view.lon=139.76489; view.lat=35.68172;
+    view.pitch=.74; view.yaw=-1.91;
     get('relief').value='1';
-    setEyeHeight(270);
+    setEyeHeight(155);
     updateSun(); cameraChanged(); rebuild();
   };
   get('labels').onchange=()=>{
@@ -424,7 +426,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       // the latest wind geometry once the renderer can actually draw it.
       if (windUploadPending && flow && layers.wind.on && !graphics.busy?.()) paintWind();
       if (grid && scene) {
-        town.draw(view,grid,scene,graphics,lightQuality(),!!bird);
+        town.draw(view,grid,scene,graphics,lightQuality(),!!bird,cameraHeight(),quality);
       }
       const refining=graphics.render(view,grid,layers,rainTime,scene?.bands,data?.overview,
         get('map').value==='aerial',paceUpdates(),lightQuality(),scene?.windPending && flow?.grid,

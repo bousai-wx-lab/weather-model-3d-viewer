@@ -13,6 +13,8 @@
     "basemap.js",
     "boundaries.json",
     "bousai-wx-lab-icon.png",
+    "draco/LICENSE.txt",
+    "draco/draco_decoder_gltf.wasm",
     "forecast-3d.js",
     "forecast-models.js",
     "geography.js",
@@ -28,6 +30,11 @@
     "om-codec/worker.js",
     "overlays.js",
     "place-search.js",
+    "plateau-decode.js",
+    "plateau-draco.js",
+    "plateau-scene.js",
+    "plateau-source.js",
+    "plateau-worker.js",
     "profile-thermodynamics.js",
     "release-allowlist.json",
     "release-manifest.json",
@@ -75,6 +82,8 @@
     "volume-wind-colors.js"
   ],
   "allowed_external_hosts": [
+    "api.plateauview.mlit.go.jp",
+    "assets.cms.plateau.reearth.io",
     "bousai-wx-lab.com",
     "bousai-wx-lab.github.io",
     "creativecommons.org",
@@ -91,6 +100,7 @@
     "web1.gsi.go.jp",
     "www.geoboundaries.org",
     "www.jma.go.jp",
+    "www.mlit.go.jp",
     "www.naturalearthdata.com",
     "www.openmaptiles.org",
     "www.openstreetmap.org",
@@ -130,7 +140,17 @@
         "https://*.google-analytics.com",
         "https://policies.google.com/technologies/partner-sites?hl=ja",
         "https://www.googletagmanager.com",
-        "https://www.googletagmanager.com/gtag/js?id="
+        "https://www.googletagmanager.com/gtag/js?id=",
+        "http://www.apache.org/licenses/",
+        "http://www.apache.org/licenses/LICENSE-2.0",
+        "http://unlicense.org"
+      ]
+    },
+    "draco/LICENSE.txt": {
+      "external_url": [
+        "http://www.apache.org/licenses/",
+        "http://www.apache.org/licenses/LICENSE-2.0",
+        "http://unlicense.org"
       ]
     }
   },
@@ -150,6 +170,12 @@
       "mime_type": "application/wasm",
       "bytes": 2107536,
       "sha256": "652e69246d6aea8d0aa8fca1ee0ebc68f574bffb4727417385bc5ce0a2e5a8d1"
+    },
+    {
+      "path": "draco/draco_decoder_gltf.wasm",
+      "mime_type": "application/wasm",
+      "bytes": 183697,
+      "sha256": "39b78cec9398af525d76f7eecf336ccf829891cec9524905e55fe686499834bf"
     }
   ],
   "allowed_historical_binary_assets": [],
@@ -176,6 +202,8 @@
     "basemap.js",
     "boundaries.json",
     "bousai-wx-lab-icon.png",
+    "draco/LICENSE.txt",
+    "draco/draco_decoder_gltf.wasm",
     "forecast-3d.js",
     "forecast-models.js",
     "geography.js",
@@ -191,6 +219,11 @@
     "om-codec/worker.js",
     "overlays.js",
     "place-search.js",
+    "plateau-decode.js",
+    "plateau-draco.js",
+    "plateau-scene.js",
+    "plateau-source.js",
+    "plateau-worker.js",
     "profile-thermodynamics.js",
     "section-geography.json",
     "style.css",

@@ -1,4 +1,6 @@
-import { createUrbanSource } from './urban.js?v=msm-city-1';
+import { createUrbanSource } from './urban.js?v=msm-plateau-1';
+import { createPlateauSource } from './plateau-source.js?v=msm-plateau-1';
+import { cityModels,createPlateauDecoder } from './plateau-scene.js?v=msm-plateau-1';
 import { KM_LAT } from './volume-data.js?v=lean-ft3-1';
 import { wrapLongitude } from './global-coordinates.js?v=msm-city-1';
 
@@ -132,33 +134,51 @@ export function createCityScene(dialog,refresh,heightAt) {
   const status=dialog.querySelector('[data-city-status]');
   const enabled=()=>buildings.checked || ways.checked;
   let dirty=true,previous,terrain=false,until=0,timer,active=false;
-  const source=createUrbanSource(()=>{dirty=true;refresh();});
+  const changed=()=>{dirty=true;refresh();};
+  const source=createUrbanSource(changed);
+  const decoder=createPlateauDecoder(),models=createPlateauSource(decoder.decode,changed);
+  const credit=dialog.querySelector('[data-plateau-credit]');
+  let streaming=false;
+  function stopModels() {
+    if (streaming) {models.clear();decoder.clear();streaming=false;}
+    credit.hidden=true;
+  }
   const update=()=>{dirty=true;until=0;previous=null;refresh();};
   buildings.onchange=ways.onchange=update;
   function notice(s) {if (status.textContent!==s) status.textContent=s;}
   function clear() {
+    stopModels();
     clearTimeout(timer);timer=null;source.clear();previous=null;dirty=true;active=false;until=0;
   }
-  function draw(view,grid,scene,graphics,light,flying) {
+  function draw(view,grid,scene,graphics,light,flying,agl,quality) {
     if (jump.hidden!==flying) jump.hidden=flying;
+    const show=buildings.checked && agl<=5000;
     if (!enabled() || graphics.software || Math.abs(view.lat)>85.0511 ||
-        view.radius>(ways.checked ? light?9:18 : light?2.5:5)) {
+        (!show && (!ways.checked || view.radius>(light ? 9 : 18)))) {
       if (active) {
         clear();
-        if (!graphics.software) for (const name of ['ways','buildings']) graphics.upload(name,empty,'TRIANGLES');
+        if (!graphics.software) {
+          graphics.setPlateau([]);
+          for (const name of ['ways','buildings']) graphics.upload(name,empty,'TRIANGLES');
+        }
       }
       notice(!enabled() ? '' : graphics.software ? '街並みの表示にはWebGLが必要です。' : '地表に近づくと表示されます。');
       return;
     }
     active=true;
     const now=performance.now();
-    const next=previous?.grid!==grid || previous?.light!==light || previous?.scenery!==scene;
+    const next=previous?.grid!==grid || previous?.light!==light || previous?.scenery!==scene ||
+      previous?.quality!==quality || previous?.show!==show;
+    if (show) {
+      streaming=true;
+      models.update({lon:view.lon,lat:view.lat,yaw:view.yaw,pitch:view.pitch,agl,quality,flying});
+    } else if (streaming) stopModels();
     // A flight changes altitude slightly on almost every frame. Recompute
     // the mesh only when coverage, the zoom range or the pose requires it.
     const moved=next || Math.abs(view.yaw-previous.yaw)>.28 || Math.abs(view.pitch-previous.pitch)>.32 ||
       Math.abs(wrapLongitude(view.lon-previous.lon))*grid.kx+Math.abs(view.lat-previous.lat)*KM_LAT>.14 ||
       Math.abs(Math.log(view.radius/previous.radius))>.12;
-    if (moved || dirty || view.radius!==previous.radius) source.update({...view,light,buildings:buildings.checked,ways:ways.checked});
+    if (moved || dirty || view.radius!==previous.radius) source.update({...view,light,buildings:show,ways:ways.checked});
     if (terrain && !scene.bands.slice(0,3).some(b=>b.remaining || b.pendingTerrain)) {
       dirty=true;terrain=false;
     }
@@ -167,15 +187,21 @@ export function createCityScene(dialog,refresh,heightAt) {
       if (!timer) timer=setTimeout(()=>{timer=null;refresh();},until-now+1);
       return;
     }
-    const data=source.features();
-    const mesh=streets(data,grid,view,heightAt,light,scene.detailed);
+    const data=source.features(),city=cityModels(models.tiles(),grid,view,heightAt,quality);
+    const fallback=city.lod ? data.buildings.filter(city.fallback) : data.buildings;
+    const mesh=streets({buildings:show ? fallback : [],ways:data.ways},grid,view,heightAt,light,scene.detailed);
+    graphics.setPlateau(city.parts);
+    credit.hidden=!city.lod;
     graphics.upload('buildings',mesh.buildings,'TRIANGLES');
     graphics.upload('ways',mesh.ways,'TRIANGLES');
-    previous={grid,light,scenery:scene,lon:view.lon,lat:view.lat,yaw:view.yaw,pitch:view.pitch,radius:view.radius};
+    previous={grid,light,quality,show,scenery:scene,lon:view.lon,lat:view.lat,yaw:view.yaw,pitch:view.pitch,radius:view.radius};
     dirty=false;until=now+(light ? 300 : 175);
-    notice(mesh.buildingCount || mesh.wayCount ?
-      [mesh.buildingCount ? '建物の高さは推定を含みます。' : '',mesh.wayCount ? '道路は薄茶、鉄道は破線、河川は青で表示。' : ''].join('')
-      : '近くの地図データがある場所で表示します。');
+    const notes=[];
+    if (city.lod) notes.push('PLATEAU（最大LOD'+city.lod+(city.photos ? '・写真あり' : '')+'）');
+    if (mesh.buildingCount) notes.push(city.lod ? '周辺は推定高を含む建物で補完。' : '建物の高さは推定を含みます。');
+    if (buildings.checked && !show) notes.push('建物は地上5 km以下で表示します。');
+    if (mesh.wayCount) notes.push('道路は薄茶、鉄道は破線、河川は青で表示。');
+    notice(notes.join(' ') || '近くの地図データがある場所で表示します。');
   }
   return {draw,clear,jump,enabled,invalidateTerrain:()=>{terrain=true;}};
 }

@@ -93,7 +93,7 @@ void main() {
   vec3 p = position;
   if (kind == 5. || kind == 11.) p.z += extra.w*terrainRemaining;
   // Keep footprint aspect when the weather and the relief are exaggerated.
-  if (kind == 17. || kind == 18. || kind == 19.) p.z += extra.x/camera.w;
+  if (kind == 17. || kind == 18. || kind == 19. || kind == 20.) p.z += extra.x/camera.w;
   uv = vec2(.5) + position.xy / extent * vec2(1., -1.);
   glyph = symbol;
   if (kind == 4.) {
@@ -116,7 +116,7 @@ void main() {
     }
   }
   ink = color; elapsed = extra.x;
-  if (kind == 17. || kind == 18.) {
+  if (kind == 17. || kind == 18. || kind == 20.) {
     uv=extra.yz;
     if (solarLight>.5) ink*=.56+.44*smoothstep(-.17,.22,sun.z);
   }
@@ -680,6 +680,10 @@ void main() {
   }
   float a = alpha;
   if (all(lessThan(abs(localPoint-innerCenter),innerExtent))) discard;
+  if (kind == 20.) {
+    gl_FragColor=vec4(ink*texture2D(basemap,uv).rgb,1.);
+    return;
+  }
   if (kind == 17.) {
     // Wall coordinates are in metres. Fade out fine structure before
     // individual window bays become smaller than a screen pixel.
@@ -1087,6 +1091,9 @@ function createRenderer(gl,notify) {
   // band and layer, never pixels or geometry from the previous location.
   let textures=new Map(), spareTextures=new Map();
   let buffers=new Map(), spareBuffers=new Map();
+  const wideIndices=gl.texStorage2D || gl.getExtension('OES_element_index_uint');
+  const maxTextureSize=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  const plateau=[];
   const pendingMaps=new Map();
   let smallMap;
   function prepareSimpleMap(band) {
@@ -1154,8 +1161,11 @@ function createRenderer(gl,notify) {
     if (fresh) slot={texture:gl.createTexture()};
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D,slot.texture);
-    if (fresh) {
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+    // Unlike map canvases, building atlases can have arbitrary dimensions.
+    const mip=!!gl.texStorage2D || !(image.width & (image.width-1) || image.height & (image.height-1));
+    if (fresh || slot.mip!==mip) {
+      slot.mip=mip;
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
@@ -1180,7 +1190,7 @@ function createRenderer(gl,notify) {
       slot.width=image.width;
       slot.height=image.height;
     }
-    gl.generateMipmap(gl.TEXTURE_2D);
+    if (mip) gl.generateMipmap(gl.TEXTURE_2D);
     slot.source=image;
     slot.map=map;
     slot.changed=changed;
@@ -1194,11 +1204,12 @@ function createRenderer(gl,notify) {
     }
     textures.set(band,slot);
   }
+  function releaseBatch(batch) {
+    gl.deleteBuffer(batch.buffer);
+    if (batch.indices) gl.deleteBuffer(batch.indices);
+  }
   function releaseSpares() {
-    for (const batch of spareBuffers.values()) {
-      gl.deleteBuffer(batch.buffer);
-      if (batch.indices) gl.deleteBuffer(batch.indices);
-    }
+    for (const batch of spareBuffers.values()) releaseBatch(batch);
     spareBuffers.clear();
     for (const slot of spareTextures.values()) {
       endFade(slot,true);
@@ -1259,6 +1270,7 @@ function createRenderer(gl,notify) {
   }
   function clear(close=false) {
     groundReady=false;
+    plateau.length=0;
     pendingMaps.clear();
     // A second clear can arrive before the next draw. Keep at most one
     // generation of spares, including when a forecast load is cancelled.
@@ -1291,6 +1303,7 @@ function createRenderer(gl,notify) {
     batch.stride=layer==='wind' ? windDrawStride : 11;
     batch.count=indices ? indices.length : data.length/batch.stride;
     if (indices) {
+      batch.indexType=indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
       batch.indices ??=gl.createBuffer();
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,batch.indices);
       if (batch.indexBytes===indices.byteLength && indices.length) {
@@ -1321,6 +1334,51 @@ function createRenderer(gl,notify) {
       batch.capacity=data.byteLength;
     }
     buffers.set(name,batch);
+  }
+  function setPlateau(parts) {
+    if (!parts.length && !plateau.length) return;
+    terrainRevision++;
+    // Reuse buffers by draw slot and immutable atlases by ImageBitmap.
+    // Terrain recentering changes the projected vertices but not the photos.
+    const needed=new Set(parts.map(p=>p.texture));
+    for (let i=0;i<plateau.length;i++) {
+      const {name,image}=plateau[i];
+      if (i>=parts.length) {
+        releaseBatch(buffers.get('0/'+name));
+        buffers.delete('0/'+name);
+      }
+      if (textures.has(image) && !needed.has(image)) {
+        gl.deleteTexture(textures.get(image).texture);
+        textures.delete(image);
+      }
+    }
+    plateau.length=0;
+    for (const part of parts) {
+      let {vertices,indices}=part;
+      if (!wideIndices && indices instanceof Uint32Array) {
+        // Old WebGL 1 drivers may support only 16-bit element indices.
+        if (vertices.length<=65536*11) indices=new Uint16Array(indices);
+        else {
+          const expanded=new Float32Array(indices.length*11);
+          for (let i=0;i<indices.length;i++) {
+            const k=indices[i]*11;
+            for (let j=0;j<11;j++) expanded[i*11+j]=vertices[k+j];
+          }
+          vertices=expanded;
+          indices=null;
+        }
+      }
+      const name='plateau'+plateau.length;
+      upload(name,vertices,'TRIANGLES',0,indices);
+      const image=part.texture;
+      if (image?.width && image.height && Math.max(image.width,image.height)<=maxTextureSize && !textures.has(image)) {
+        if (spareTextures.has(image)) {
+          textures.set(image,spareTextures.get(image));
+          spareTextures.delete(image);
+        } else uploadMap(image,image);
+      }
+      plateau.push({name,image});
+    }
   }
   function render(view, grid, layers, clock, bands, overview, flightPhoto=false, staggerUploads=false, lightQuality=false, windGrid=null,
       detailed=false,pressure=false,maxPixelRatio=2,fastMotion=false) {
@@ -1438,7 +1496,7 @@ function createRenderer(gl,notify) {
       gl.uniform1f(uniforms.pixels,pixels * ratio);
       if (batch.indices) {
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,batch.indices);
-        gl.drawElements(batch.mode,batch.count,gl.UNSIGNED_SHORT,0);
+        gl.drawElements(batch.mode,batch.count,batch.indexType,0);
       } else gl.drawArrays(batch.mode,0,batch.count);
     };
     selectBand(bands[0]);
@@ -1508,6 +1566,11 @@ function createRenderer(gl,notify) {
     gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.depthMask(true);
     draw('buildings',17,1);
+    for (const {name,image} of plateau) {
+      const atlas=textures.get(image);
+      if (atlas) gl.bindTexture(gl.TEXTURE_2D,atlas.texture);
+      draw(name,atlas ? 20 : 17,1);
+    }
     gl.depthMask(false);
     let refiningClouds=pendingClouds;
     function drawAtmosphere() {
@@ -1575,6 +1638,7 @@ function createRenderer(gl,notify) {
         if (detailed) gl.disable(gl.CULL_FACE);
         selectBand(bands[0]);
         draw('buildings',19,1);
+        for (const {name} of plateau) draw(name,19,1);
         gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,image.cloud,0);
         gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,null);
         gl.disable(gl.DEPTH_TEST);
@@ -1637,8 +1701,7 @@ function createRenderer(gl,notify) {
     groundReady=true;
     return refiningClouds || blending || pendingMaps.size>0;
   }
-  return { clear, upload, render, setBasemap, drawGroundLines, releaseGroundLines, busy:scheduler.busy,
-    maxTextureSize:gl.getParameter(gl.MAX_TEXTURE_SIZE) };
+  return { clear, upload, render, setBasemap, setPlateau, drawGroundLines, releaseGroundLines, busy:scheduler.busy, maxTextureSize };
 }
 
 export function baseImage(grid,geometry,size,originalSize=size) {

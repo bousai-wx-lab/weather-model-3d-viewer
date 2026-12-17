@@ -298,7 +298,8 @@ export function createUrbanSource(onChange) {
   }
   function update({lon,lat,radius,yaw=0,pitch=0,light,buildings,ways}) {
     const active=Number.isFinite(lon) && Math.abs(lat)<85 && radius>0;
-    const b=!!(active && buildings && radius<=(light ? 2.5 : 5));
+    // Both building sources use the same camera clearance cutoff upstream.
+    const b=!!(active && buildings);
     const w=!!(active && ways && radius<=(light ? 9 : 18));
     if (!b && !w) {
       if (stamp) {clear(); onChange();}
