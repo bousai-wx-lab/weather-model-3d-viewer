@@ -7,15 +7,15 @@
   <meta name="description" content="気象庁のMSMの3時間予報を、風・降水・雲・湿数の立体地図で見るツール。">
   <meta name="theme-color" content="#101318">
   <title>Weather Model 3D Viewer | Bousai Wx Lab</title>
-  <link rel="stylesheet" href="style.css?v=forecast-header-2">
+  <link rel="stylesheet" href="style.css?v=msm-city-1">
   <link rel="icon" href="bousai-wx-lab-icon.png" type="image/png">
   <meta name="referrer" content="no-referrer">
   <link rel="canonical" href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/">
   <link rel="preload" href="boundaries.json" as="fetch" crossorigin>
-  <link rel="modulepreload" href="volume-viewer.js?v=shift-drag-1">
+  <link rel="modulepreload" href="volume-viewer.js?v=msm-city-1">
   <link rel="modulepreload" href="volume-flight-models.js?v=flight-model-visibility-1">
   <link rel="modulepreload" href="archive.js?v=reuse-1">
-  <script type="module" src="forecast-3d.js?v=shift-drag-1"></script>
+  <script type="module" src="forecast-3d.js?v=msm-city-1"></script>
   <script type="module" src="analytics-consent.js?v=2"></script>
 </head>
 <body>
@@ -84,6 +84,7 @@
         <div id="volume-scale">
           <span id="volume-flight-state" role="status" aria-atomic="true"><strong></strong><span></span></span>
           <span id="volume-bearing"></span>
+          <span class="map-navigation" id="volume-distance" hidden></span>
         </div>
         <div class="flight-guide">
           <b>マウス移動</b><span>上下で昇降　左右で旋回</span>
@@ -159,10 +160,23 @@
               <span class="flight-pad-help">指を離すとその向きで直進します。パッド中央の「水平」で水平飛行に戻ります。</span>
               <span id="volume-bird-status" role="status" hidden></span>
             </div>
+            <div class="map-navigation" id="volume-place"></div>
+            <div class="map-navigation" id="volume-recovery">
+              <button type="button" id="volume-back" title="直前の位置・高さ・向きに戻す" disabled>前の視点</button>
+              <button type="button" id="volume-earth" title="現在地から地球の中心に向く">地球を正面に</button>
+            </div>
             <div class="volume-height-readout"><span>地表からの高さ</span><strong id="volume-agl">—</strong></div>
             <small id="volume-eye-altitude"></small>
             <label id="volume-height-setting" for="volume-height" hidden>空中視点の高さを設定</label>
-            <input type="range" id="volume-height" min="2" max="20000" value="1500" step="1" aria-label="空中視点の地表からの高さを設定（m）">
+            <input type="range" id="volume-height" min="2" max="4000" value="500" step="1" aria-label="地表からの高さ（2 m〜40,000 km）">
+            <div class="map-navigation" id="volume-presets" role="group" aria-label="地表からの高さ">
+              <button type="button" data-height="2" title="地表から2 m">地表</button>
+              <button type="button" data-height="1000">1 km</button>
+              <button type="button" data-height="10000">10 km</button>
+              <button type="button" data-height="100000">100 km</button>
+              <button type="button" data-height="1000000">1,000 km</button>
+              <button type="button" data-height="10000000">1万 km</button>
+            </div>
             <label class="volume-control-row">高さの倍率 <select id="volume-relief" aria-label="高さの倍率"><option value="1">実寸（1倍）</option><option value="2">2倍</option><option value="5">5倍</option><option value="10" selected>10倍</option><option value="20">20倍</option><option value="50">50倍</option></select></label>
             <div id="volume-look" role="group" aria-label="視点の操作">
               <button type="button" id="volume-zenith">真上</button><button type="button" id="volume-horizon">水平</button><button type="button" id="volume-nadir">真下</button>
@@ -218,6 +232,12 @@
           <section class="volume-control-section" aria-labelledby="volume-ground-heading">
             <h3 id="volume-ground-heading">オプション</h3>
             <label class="volume-control-row volume-map-control">地図 <select id="volume-map"><option value="aerial">航空写真・衛星画像</option><option value="detail">詳細地図</option><option value="terrain">地形図（色別標高）</option><option value="shade">陰影起伏図</option><option value="simple">簡易地図</option></select></label>
+            <div class="volume-control-row volume-height-readout">
+              <label><input type="checkbox" name="buildings" checked> 3D建物</label>
+              <button type="button" name="cityView" title="実寸で丸の内の街並みを表示">東京駅上空へ</button>
+            </div>
+            <label><input type="checkbox" name="ways" checked> 道路・鉄道・河川</label>
+            <small data-city-status></small>
             <label><input type="checkbox" id="volume-labels" checked> 地名・施設名</label>
             <label><input type="checkbox" id="volume-coast" aria-controls="volume-coast-style" checked> 海岸線</label>
             <div class="volume-ground-line-style" id="volume-coast-style">
@@ -250,15 +270,17 @@
             <div id="volume-key"></div>
           </details>
           <details><summary>操作・データの読み方</summary>
-            <p>ホイールで視線に沿って前進・後退します。上空では大きく進み、地面に近づくほどゆっくり進みます。「真下」での下降は、ひと刻みで地表からの高さの約2割、最大25 kmが目安です。マウスで地面をドラッグすると、地表からの高さを保ちながら、つかんだ地点がポインターに付いてきます。空をドラッグすると同じ対地高度で移動します。Shift＋ドラッグで見回せます。矢印キーまたはW・A・S・Dでも移動できます。地表や海面をダブルクリックすると、地表からの高さと画角を保ってその地点へ移動します。</p>
+            <p>ホイールで視線に沿って前進・後退します。真下を向いたときの1目盛りで、高さは下降時に約8割、上昇時に約1.25倍になります。続けて速く回すと加速し、地表に近づくと減速します。スライダーは地表から2 m〜40,000 kmに対応し、1 kmまでは矢印キーで1 mずつ調整できます。「地表」は地上2 mです。高さの倍率は上空20 kmを超えると徐々に実寸に近づきます。</p>
+            <p>地表付近では地面をドラッグして移動し、宇宙では予報範囲内で地球を回せます。Shift＋ドラッグは右で時計回り、下で見下ろします。矢印キーやW・A・S・Dで移動します。上空で地表をダブルクリックまたはダブルタップすると、その地点へ降下します。「地球を正面に」で現在地の真下を向き、「前の視点」で操作前の位置・高さ・向きに戻ります。距離の目盛りは画面中央付近の地表での目安です。中央が空のときは画面下寄りの地表を使います。</p>
+            <p>地名欄で主な都市、都道府県、山、東京駅や「35.36, 138.73」のような緯度・経度を検索できます。都道府県名は都道府県庁のある都市付近へ移動します。移動できる範囲はMSMの地上予報の範囲内です。検索語と視点の履歴はこのページ内だけで扱います。</p>
             <p>スマホ・タブレットの通常地図では、1本指やペンで地図を動かせます。スマホで遠くを見ているときは、地面や海面を1本指でつかみ、手前に引き寄せられます。真下を向いているときや、空から指を滑らせたときは、視点の高さに応じて地図が移動します。地表や海面を指やペンでダブルタップすると、その地点へ移動します。2本指を開くと視線に沿って前進し、閉じると後退します。2本指をひねると地図が回転します。2本指をそろえて下に滑らせると空の方へ、上に滑らせると地面の方へ視線が動きます。スマホでは2本指をそろえて左右や斜めにも見回せます。操作を切り替えるときはいったん指を離してください。</p>
             <p>「飛行モード」では、ワシや飛行機、ペガサスなど12種類から選べます。飛行中も画面上部で切り替えられます。地図の上側で上昇、下側で下降、左右で旋回します。マウスを中央に戻すと直進し、枠外に出ると出た位置の舵を保ちます。飛行中は地図を右クリック、スマホ・タブレットでは「操縦設定」ボタンをタップすると、一時停止して操縦設定を開きます。「飛行を再開」で戻れます。着地後は地図を左クリックまたはタップして離陸します。周囲に大きな起伏がある場所では、周囲の地形より高く上昇してから前進します。</p>
             <p>飛行中に地表や海面をPCでは左クリック、スマホ・タブレットでは指やペンでタップすると、その地点にロックオンして上空へ向かいます。目印と残りの距離が表示され、マウスを動かしても進路は変わりません。別のタブやアプリから戻ると、同じ目的地への飛行を再開します。地図のどこかをもう一度左クリックまたはタップするか、目的地の上空を通過すると手動操縦に戻ります。スマホ・タブレットでは操縦パッドを動かしても解除できます。ロックオン中もホイールやスライダーで速度を変えられます。</p>
-            <p>飛行中はホイールを前に回すと加速し、手前に回すと減速します。標準からは同じ方向に2目盛りで高速または低速に届きます。スライダーで細かく調整したり、「低速」「標準」「高速」を直接選んだりできます。飛行速度の％は低速から高速までの設定位置です。0%でも低速で飛びます。実際の対地速度は高度などで変わり、km/hで表示されます。</p>
+            <p>飛行中はホイールを前に回すと加速し、手前に回すと減速します。標準からは同じ方向に2目盛りで高速または低速に届きます。スライダーで細かく調整したり、「低速」「標準」「高速」を直接選んだりできます。飛行速度の％は低速から高速までの設定位置です。0%でも低速で飛びます。低空ではゆっくり小回りでき、上空では速く大きく旋回します。実際の対地速度は高度などで変わり、km/hで表示されます。</p>
             <p>反応速度は「遅め」「標準」「速め」から選べます。「遅め」では昇降や旋回がゆっくり始まります。「左右の旋回」は1秒間に向きを変える角度の上限、「上下の角度」は画面の水平線を基準に昇降するときの角度の上限です。高さの倍率や速度によっては上限に届かないこともあります。4項目とも初めは「標準」で、変更はこのブラウザーに保存されます。</p>
             <p class="flight-pad-help">スマホ・タブレットでは操縦パッドを使えます。上で上昇、下で下降、左右で旋回します。中央から離すほど大きく舵を切れます。指を離すとそのときの方角と角度で直進し、中央の「水平」をタップすると水平飛行に戻ります。</p>
             <p class="flight-pad-help">地図の左下に飛行状態が出ます。一時停止中は地図をタップすると再開します。予報範囲の端で止まったら、内側へ旋回してください。<span class="flight-phone-help">「表示設定」を開いたときは「操縦に戻る」で再開します。</span></p>
-            <p>「高解像度」は通常の地図と飛行モードの両方に適用されます。対応するPCでは近くの航空写真を最大4,096ピクセル四方で描きます。山や雲の影は地形と予報からの概算です。海面の波や光は見た目の演出です。写真や標高の読み込みには通信量とメモリを多く使います。スマホの通常地図や飛行モードで動きが重いときは「軽量」を選んでください。風の流線を減らし、地形や雲の描画を軽くします。</p>
+            <p>高速移動中は描画を軽くし、停止すると選んだ画質に戻ります。「高解像度」は通常の地図と飛行モードの両方に適用されます。対応するPCでは近くの航空写真を最大4,096ピクセル四方で描きます。山や雲の影は地形と予報からの概算です。海面の波や光は見た目の演出です。写真や標高の読み込みには通信量とメモリを多く使います。スマホの通常地図や飛行モードで動きが重いときは「軽量」を選んでください。風の流線を減らし、地形や雲の描画を軽くします。</p>
             <p>操縦設定でEscを押すと飛行を再開します。飛行中は「飛行を終了」かEscで通常の地図操作に戻ります。</p>
             <p>飛行モデルの動きは演出です。羽先の揺れには飛行位置のMSMの水平風を使い、モデルの地上10 mより低い場所では10 mの風を使います。高さは視点の位置です。</p>
             <p>「全域」でモデル全体を真上から見渡せます。「北↑」で北を上にし、「初期視点」で最初の位置に戻ります。</p>
@@ -269,6 +291,7 @@
             <p>湿数では、モデルの気温と相対湿度から求めた湿数が指定値以下の領域を表示します。</p>
             <p>地形には国土地理院の標高を使い、未提供域はモデル標高で補います。等圧線は海面更正気圧です。</p>
             <p>アメダス地点は<a href="https://www.jma.go.jp/bosai/amedas/const/amedastable.json">気象庁の地点一覧</a>の座標をもとに、地表に黄色い丸で示します。遠くでは丸を小さく描き、近くでは地点名も表示します。</p>
+            <p>「3D建物」「道路・鉄道・河川」は初期状態でオンです。地表に近づくとデータがある場所で表示します。建物の高さには推定値が含まれ、道路・鉄道・河川の幅は目安です。建物は地形の高さの倍率にかかわらず実寸相当で描きます。飛行時の接触判定と着陸は地表のみです。「東京駅上空へ」で高さの倍率を実寸にして丸の内を見渡せます。建物などの表示設定はそのままです。</p>
             <p>「海岸線」と「県境」は、上から見下ろすと雲越しに表示されます。手前の山に隠れる部分や、水平に近い視点では表示されません。色と太さはそれぞれ調整できます。日本の海岸線は<a href="https://maps.gsi.go.jp/development/vt.html">国土地理院最適化ベクトルタイル</a>の海域と海岸線から作成し、近づくと表示範囲に応じて詳しくなります。海外などの広域の海岸線は<a href="https://www.naturalearthdata.com/about/terms-of-use/">Natural Earth</a>、県境は国土地理院最適化ベクトルタイルの行政区画界線を加工して使用しています。</p>
             <p>「太陽高度を再現」をオンにすると、予報日時に応じた太陽の位置と日照を表示します。太陽の方位と高度は中心地点を基準に、実時間と同じ速さで変わります。夜間も地図を読める明るさを保ちます。</p>
             <p>降水粒子は推定です。地上降水のある格子で厚さが最大の湿潤層（湿数3 ℃以下）の中ほどから地表までを描きます。上空では、溶けた粒が0 ℃以下の層を通るときに、判定に応じて着氷性の雨や凍雨の色を使います。地面に達する粒の色は、同じ格子の2D地図の地上の降水相に合わせます。</p>
@@ -276,7 +299,7 @@
           <details><summary>出典・利用上の注意</summary>
             <p>気象庁メソモデル（MSM）の地上と上層16面を、Open-Meteoの加工した<a href="https://registry.opendata.aws/open-meteo/">公開格子データ</a>（<a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>）から取得し、Viewerで補間・描画しています。直近7日間の初期値のうち、地上と上層のFT3がそろった回を表示します。</p>
             <p>表示はモデル予報と推定です。警報・注意報や避難情報は<a href="https://www.jma.go.jp/bosai/">気象庁の防災情報</a>や自治体で確認してください。</p>
-            <p>予報・地図の取得先に通信元のIPアドレスと要求URLが伝わります。地名の照会には表示中の地図座標を使います。</p>
+            <p>予報・地図の取得先に通信元のIPアドレスと要求URLが伝わります。地名の照会には表示中の地図座標を使います。地名、建物、道路などの取得時には、表示地域に対応する区画をOpenFreeMapに送ります。</p>
             <p>アクセス解析を許可すると、Google Analytics にこのツールの固定URL・タイトルと、ブラウザーや端末に関する標準の閲覧情報が送信されます。ユーザー・イベント単位のデータの保持期間は2か月です。表示設定パネルの一番下にある「解析設定」からいつでも選択を変更できます。</p>
           </details>
           <small class="volume-controls-note">ホイールで前進・後退 · ドラッグで移動 · Shift＋ドラッグで見回し · ダブルクリックで地点移動</small>

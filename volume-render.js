@@ -92,6 +92,8 @@ void main() {
   }
   vec3 p = position;
   if (kind == 5. || kind == 11.) p.z += extra.w*terrainRemaining;
+  // Keep footprint aspect when the weather and the relief are exaggerated.
+  if (kind == 17. || kind == 18. || kind == 19.) p.z += extra.x/camera.w;
   uv = vec2(.5) + position.xy / extent * vec2(1., -1.);
   glyph = symbol;
   if (kind == 4.) {
@@ -114,6 +116,10 @@ void main() {
     }
   }
   ink = color; elapsed = extra.x;
+  if (kind == 17. || kind == 18.) {
+    uv=extra.yz;
+    if (solarLight>.5) ink*=.56+.44*smoothstep(-.17,.22,sun.z);
+  }
   if (kind == 14.) {
     // A ribbon with a soft edge stays visible between pixel centres. Use
     // clip coordinates directly so a near-plane crossing cannot flip it.
@@ -674,10 +680,30 @@ void main() {
   }
   float a = alpha;
   if (all(lessThan(abs(localPoint-innerCenter),innerExtent))) discard;
-  if (kind == 11.) {
+  if (kind == 17.) {
+    // Wall coordinates are in metres. Fade out fine structure before
+    // individual window bays become smaller than a screen pixel.
+    vec3 base=ink;
+    if (glyph>.5) {
+      float nearWall=smoothstep(.45,2.5,gl_FragCoord.w);
+      vec2 q=abs(fract(uv/vec2(3.25,3.55))-.5);
+      float glass=(1.-smoothstep(.31,.47,q.x))*(1.-smoothstep(.22,.39,q.y));
+      base=mix(base,base*vec3(.53,.67,.78),nearWall*.66*glass);
+    }
+    gl_FragColor=vec4(base,1.);
+    return;
+  }
+  if (kind == 18.) {
+    vec3 base=ink;
+    float edge=smoothstep(.65,1.,abs(uv.x));
+    if (glyph==1.) base=mix(ink,vec3(.88,.86,.77),.7*step(.5,fract(uv.y/13.))*(1.-edge));
+    gl_FragColor=vec4(base*(1.-.29*edge),alpha*(1.-.2*edge));
+    return;
+  }
+  if (kind == 11. || kind == 19.) {
     float z=clamp(log2(1.+1./gl_FragCoord.w)/16.,0.,.99999)*255.;
     // Blue is unused by cloud integration. Keep the water mask with depth.
-    gl_FragColor=vec4(floor(z)/255.,fract(z),glyph,1.);
+    gl_FragColor=vec4(floor(z)/255.,fract(z),kind==19. ? 0. : glyph,1.);
     return;
   }
   vec3 pigment=ink;
@@ -1255,7 +1281,7 @@ function createRenderer(gl,notify) {
     }
   }
   function upload(layer, vertices, mode, band=0, indices=null) {
-    if (layer==='terrain') terrainRevision++;
+    if (layer==='terrain' || layer==='buildings') terrainRevision++;
     const name=band+'/'+layer;
     const dynamic=layer==='windMotion' || layer==='wind';
     const data=vertices instanceof Float32Array ? vertices : new Float32Array(vertices);
@@ -1297,10 +1323,16 @@ function createRenderer(gl,notify) {
     buffers.set(name,batch);
   }
   function render(view, grid, layers, clock, bands, overview, flightPhoto=false, staggerUploads=false, lightQuality=false, windGrid=null,
-      detailed=false,pressure=false,maxPixelRatio=2) {
+      detailed=false,pressure=false,maxPixelRatio=2,fastMotion=false) {
     groundReady=false;
     if (scheduler.busy()) return true;
-    const ratio = Math.min(devicePixelRatio || 1, maxPixelRatio);
+    // Use just two stable sizes. Resizing on every change of velocity would
+    // reallocate the framebuffers throughout a gesture. The first still
+    // frame restores the selected quality without rebuilding any geometry.
+    const nativeRatio=Math.min(devicePixelRatio || 1,maxPixelRatio);
+    const ratio=fastMotion ? Math.min(1.25,nativeRatio*.82) : nativeRatio;
+    const paced=staggerUploads || fastMotion;
+    const lightClouds=lightQuality || fastMotion;
     const width = Math.max(1,Math.round(canvas.clientWidth * ratio));
     const height = Math.max(1,Math.round(canvas.clientHeight * ratio));
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
@@ -1309,7 +1341,7 @@ function createRenderer(gl,notify) {
     gl.clearColor(.044+.19*daylight,.074+.30*daylight,.108+.38*daylight,1);
     gl.depthMask(true);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    const pendingClouds=bindOverview(overview,staggerUploads);
+    const pendingClouds=bindOverview(overview,paced);
     if (!grid || !bands?.length) {
       releaseSpares();
       return;
@@ -1329,7 +1361,7 @@ function createRenderer(gl,notify) {
     }
     for (const [band,{image,rect,tiles}] of pendingMaps) {
       const old=textures.get(band);
-      if (old?.source===image && ((staggerUploads && uploaded) || (tiles && old.mix<1))) continue;
+      if (old?.source===image && ((paced && uploaded) || (tiles && old.mix<1))) continue;
       uploadMap(image,band,rect,fade ? bands[band].map : null);
       if (textures.get(band).mix<1) blending=true;
       pendingMaps.delete(band);
@@ -1469,7 +1501,13 @@ function createRenderer(gl,notify) {
       draw('terrain',5,1);
     }
     if (detailed) { gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); }
+    selectBand(bands[0]);
+    gl.polygonOffset(-1,-1);
+    gl.depthMask(false);
+    draw('ways',18,.76);
     gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.depthMask(true);
+    draw('buildings',17,1);
     gl.depthMask(false);
     let refiningClouds=pendingClouds;
     function drawAtmosphere() {
@@ -1499,7 +1537,7 @@ function createRenderer(gl,notify) {
       },(f,kernel)=>{
         gl.uniform1f(uniforms.bakeHeight,kernel ? -2-f : (top+.5)*f*(.28+.72*f)-.5);
         drawScreen(12);
-      },staggerUploads);
+      },paced);
       gl.viewport(0,0,width,height);
       if (refiningClouds) cloudKey=null;
       gl.enable(gl.BLEND);
@@ -1511,10 +1549,10 @@ function createRenderer(gl,notify) {
       notify('');
       const light=view.sun ? (.48+.52*daylight)*(.71+.29*Math.sqrt(Math.max(0,view.sun[2]))) : 1;
       const key=[terrainRevision,detailed && bands.map(b=>b.remaining).join(','),width,height,view.lon,view.lat,view.pitch,view.yaw,
-        view.focusHeight,view.distance,view.near,view.lens,view.exaggeration,style.density,style.opacity,cloudRange,light,lightQuality].join('/');
+        view.focusHeight,view.distance,view.near,view.lens,view.exaggeration,style.density,style.opacity,cloudRange,light,lightClouds].join('/');
       if (cloudKey!==key) {
         const budget=gl.texStorage3D ? (detailed ? 1080000 : 740000) : 360000;
-        const image=imageTarget=scaledTarget(imageTarget,width,height,budget,lightQuality);
+        const image=imageTarget=scaledTarget(imageTarget,width,height,budget,lightClouds);
         image.aspect=height/width;
         gl.bindFramebuffer(gl.FRAMEBUFFER,image.frame);
         gl.viewport(0,0,image.width,image.height);
@@ -1535,6 +1573,8 @@ function createRenderer(gl,notify) {
           selectBand(bands[i],true); draw('terrain',11,1);
         }
         if (detailed) gl.disable(gl.CULL_FACE);
+        selectBand(bands[0]);
+        draw('buildings',19,1);
         gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,image.cloud,0);
         gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,null);
         gl.disable(gl.DEPTH_TEST);

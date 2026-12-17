@@ -201,13 +201,106 @@ export async function fetchTile(url,signal,priority='auto') {
 // deadline. Start the network clocks after the synchronous scene build and
 // retry a timed-out read once, only while this footprint is still current.
 const afterSceneBuild=()=>new Promise(resolve=>setTimeout(resolve,0));
-async function rasterBlob(url,signal) {
+async function rasterBlob(url,signal,priority) {
   try {
-    return await (await fetchTile(url,signal)).blob();
+    return await (await fetchTile(url,signal,priority)).blob();
   } catch (error) {
-    if (signal.aborted || error.name!=='TimeoutError') throw error;
-    return (await fetchTile(url,signal)).blob();
+    if (signal.aborted || priority==='low' || error.name!=='TimeoutError') throw error;
+    return (await fetchTile(url,signal,priority)).blob();
   }
+}
+
+// Neighbouring levels and consecutive frames can need the same XYZ photo.
+// Share the transfer and decode, keeping speculative GSI reads within
+// the original one- or two-request limit across all photo rings.
+function createPhotoStream(store,previewLimit) {
+  const source=RASTER_STYLES.aerial;
+  const jobs=new Map();
+  let active=0,previews=0,timer;
+  function schedule() {
+    if (!timer && active<4 && jobs.size) timer=setTimeout(dispatch,0);
+  }
+  function dispatch() {
+    timer=null;
+    while (active<4) {
+      let first,best=Infinity;
+      for (const job of jobs.values()) {
+        if (job.controller) continue;
+        for (const target of job.targets) {
+          if (!target.draw && previews>=previewLimit()) continue;
+          if (target.rank<best) { first=job; best=target.rank; }
+        }
+      }
+      if (!first) break;
+      first.controller=new AbortController();
+      active++;
+      void load(first);
+    }
+  }
+  async function load(job) {
+    const {key,tile,controller}=job;
+    const {signal}=controller;
+    const preview=!job.targets.some(t=>t.draw);
+    if (preview) previews++;
+    try {
+      const blob=await rasterBlob(RASTER_ROOT+key+'.'+source.format,signal,preview ? 'low' : 'auto');
+      if (signal.aborted) return;
+      const image=await createImageBitmap(blob);
+      if (!job.targets.length || signal.aborted || image.width!==256 || image.height!==256) {
+        image.close();
+        return;
+      }
+      const entry={image,source:tile};
+      store(key,entry,job.targets.some(t=>t.draw));
+      for (const target of job.targets) target.draw?.(target.tile,entry);
+    } catch { /* Preserve the current photo or the wider fallback. */ }
+    finally {
+      if (jobs.get(key)===job) jobs.delete(key);
+      for (const target of job.targets) target.done();
+      if (preview) previews--;
+      active--;
+      schedule();
+    }
+  }
+  return function request(tiles,signal,ring,draw,moving=false,wide=false) {
+    if (!tiles.length || signal.aborted) return;
+    return new Promise(resolve=>{
+      let remaining=tiles.length;
+      function done() {
+        if (--remaining) return;
+        signal.removeEventListener('abort',cancel);
+        resolve();
+      }
+      function cancel() {
+        for (const tile of tiles) {
+          const key=source.path+'/'+tile.key,job=jobs.get(key);
+          if (!job) continue;
+          job.targets=job.targets.filter(t=>t.done!==done);
+          // A replacement map registers synchronously during a recenter.
+          if (!job.targets.length) queueMicrotask(()=>{
+            if (job.targets.length || jobs.get(key)!==job) return;
+            jobs.delete(key);
+            job.controller?.abort();
+          });
+        }
+        resolve();
+      }
+      signal.addEventListener('abort',cancel,{once:true});
+      tiles.forEach((tile,index)=>{
+        const key=source.path+'/'+tile.key;
+        if (!jobs.has(key)) jobs.set(key,{key,tile,targets:[]});
+        // Weight the foreground more than each successive ring while still
+        // advancing the wider landscape and the leading strip of a flight.
+        // At altitude give just the first few wider tiles an early slot.
+        // The remainder still fills at the normal rate after movement ends.
+        let rank=2*ring+(1+ring)*index;
+        if (!draw) rank=moving ? 3+3*index : 6+4*index;
+        else if (wide && ring>0 && index<(moving ? 4 : 2)) rank=.5*ring+2*index;
+        jobs.get(key).targets.push({tile,rank,draw,done});
+      });
+      schedule();
+    });
+  };
 }
 
 // drawRasterTile rounds the edges of each strip. All higher-resolution
@@ -225,35 +318,36 @@ function tileRect(map,tile) {
 // a base photograph and spend the remaining requests on the flight path.
 // The same selection also drives look-ahead, so speculation pays off after
 // a recenter even where the requested zoom exceeds the survey resolution.
-function flightTiles(map,z,heading) {
-  const tiles=visibleTiles(map,z);
-  const east=-Math.sin(heading),south=-Math.cos(heading);
-  const score=tile=>{
-    const [x,y]=map.pixel([(tile.west+tile.east)/2,(tile.north+tile.south)/2]);
-    const dx=x/map.width-.5,dy=y/map.height-.5;
-    const along=dx*east+dy*south-.19,across=dx*south-dy*east;
-    return along*along+.85*across*across;
-  };
-  const ranked=tiles.map(tile=>({tile,distance:score(tile)}))
-    .sort((a,b)=>a.distance-b.distance).map(item=>item.tile);
+function flightTiles(map,z,heading,view) {
+  const ranked=visibleTiles(map,z);
+  orderAerialTiles(ranked,map,view,heading);
   if (ranked.length<=96) return {base:ranked,sharp:[],zoom:z};
+  if (z===RASTER_STYLES.aerial.min) return {base:ranked.slice(0,160),sharp:[],zoom:z};
   let zoom=z;
   let base;
   do { base=visibleTiles(map,--zoom); } while (base.length>88 && zoom>RASTER_STYLES.aerial.min);
+  orderAerialTiles(base,map,view,heading);
   return {base,sharp:ranked.slice(0,Math.min(96,160-base.length)),zoom};
+}
+
+// Above the stratosphere one wider tile can fill a large share of the
+// visible Earth. Use the eye altitude, including a pulled-back camera.
+function wideFlight(view) {
+  return !!view && cameraPosition(view).altitude>=50000;
 }
 
 // Prioritize the ground near the eye and ahead of it. At nadir all
 // directions have equal weight. Only reorder outstanding requests.
-function orderAerialTiles(tiles,map,view) {
-  const [x,y]=map.pixel(cameraPosition(view).point);
-  const forward=Math.cos(view.pitch);
-  const east=-Math.sin(view.yaw)*forward,south=-Math.cos(view.yaw)*forward;
+function orderAerialTiles(tiles,map,view,heading=view?.yaw) {
+  let x=map.width/2,y=map.height/2;
+  if (view) [x,y]=map.pixel(cameraPosition(view).point);
+  const forward=Math.cos(view?.pitch ?? 0);
+  const east=-Math.sin(heading)*forward,south=-Math.cos(heading)*forward;
   const scores=new Map();
   for (const tile of tiles) {
     const [cx,cy]=map.pixel([(tile.west+tile.east)/2,(tile.north+tile.south)/2]);
     const dx=cx-x,dy=cy-y;
-    scores.set(tile,Math.hypot(dx,dy)-.4*(dx*east+dy*south));
+    scores.set(tile,Math.hypot(dx,dy)-.65*(dx*east+dy*south));
   }
   tiles.sort((a,b)=>scores.get(a)-scores.get(b));
 }
@@ -263,7 +357,11 @@ function orderAerialTiles(tiles,map,view) {
 export function createGroundImagery() {
   const cache=new Map();
   const ahead=new Map();
-  let preview,detailed=false;
+  const photos=createPhotoStream((key,entry,visible)=>{
+    if (visible) remember(key,entry);
+    else ahead.set(key,entry);
+  },()=>detailed ? 2 : 1);
+  let preview,detailed=false,moving=false,ring=0;
   // Reserve space for the current near and middle fields. Regional tiles
   // finishing last must not evict the originals under the camera.
   const protectedKeys=new Set();
@@ -271,10 +369,12 @@ export function createGroundImagery() {
     preview?.abort();
     preview=null;
   }
-  function beginFrame(detail=false) {
+  function beginFrame(detail=false,fastMotion=false) {
     cancelPrefetch();
+    ring=0;
     protectedKeys.clear();
     detailed=detail;
+    moving=fastMotion;
     trim();
   }
   function trim() {
@@ -302,60 +402,74 @@ export function createGroundImagery() {
     for (const {image} of ahead.values()) image.close();
     ahead.clear();
   }
-  async function prefetch(map,style,signal,elevations,current,heading) {
+  async function prefetch(map,style,signal,elevations,current,heading,view) {
     if (style!=='aerial' || signal.aborted) return;
     preview?.abort();
     preview=new AbortController();
     const stop=AbortSignal.any([signal,preview.signal]);
+    // A sideways drag or reversed flight can move away from the camera's
+    // heading. Measure actual travel in the projected ground plane.
+    const [x,y]=map.pixel(current.coordinates([current.width/2,current.height/2]));
+    const east=map.width/2-x,north=y-map.height/2;
+    if (Math.hypot(east,north)>1) heading=-Math.atan2(east,north);
+    const wide=wideFlight(view);
     if (elevations) {
       // Prefetch only the leading strip, without duplicating the visible DEM.
       const zoom=elevationZoom(map,1);
       const visible=new Set(visibleTiles(current,zoom).map(tile=>tile.key));
       const next=visibleTiles(map,zoom).filter(tile=>!visible.has(tile.key) && !elevations.has(tile.key));
+      if (Number.isFinite(heading)) orderAerialTiles(next,map,null,heading);
       void fillElevation(next.slice(0,6),stop,2**zoom,null,elevations).catch(()=>{});
     }
     const source=RASTER_STYLES.aerial,prefix=source.path+'/';
     const z=clamp(Math.floor(map.zoom),source.min,source.max);
     const unseen=tile=>!protectedKeys.has(prefix+tile.key) && !cache.has(prefix+tile.key);
-    let tiles;
-    if (detailed && Number.isFinite(heading)) {
-      const {base,sharp}=flightTiles(map,z,heading);
-      const coarse=base.filter(unseen);
-      tiles=[...coarse.slice(0,4),...sharp.filter(unseen),...coarse.slice(4)].slice(0,16);
-    } else tiles=visibleTiles(map,z).filter(unseen).slice(0,detailed ? 8 : 4);
+    const flight=detailed && Number.isFinite(heading);
+    const {base,sharp}=flight ? flightTiles(map,z,heading) : {base:visibleTiles(map,z),sharp:[]};
+    if (!flight && Number.isFinite(heading)) orderAerialTiles(base,map,null,heading);
+    const coarse=base.filter(unseen);
+    const fine=sharp.filter(unseen);
+    // When the full footprint fits a single zoom, reserve up to four
+    // look-ahead slots for parents that can cover gaps on the next frame.
+    const broad=wide && !sharp.length && z>source.min ? visibleTiles(map,z-1).filter(unseen) : [];
+    if (broad.length && Number.isFinite(heading)) orderAerialTiles(broad,map,null,heading);
+    const budget=flight ? 16 : detailed ? 8 : 4;
+    const tiles=(wide ? [...broad.slice(0,4),...coarse,...fine] :
+      [...fine.slice(0,4),...coarse.slice(0,4),...fine.slice(4),...coarse.slice(4)]).slice(0,budget);
     const wanted=new Set(tiles.map(tile=>prefix+tile.key));
     for (const [key,{image}] of ahead) {
       if (!wanted.has(key)) { image.close(); ahead.delete(key); }
     }
-    await visitTiles(tiles,stop,async tile=>{
-      const key=prefix+tile.key;
-      if (ahead.has(key) || cache.has(key) || protectedKeys.has(key)) return;
-      const blob=await (await fetchTile(RASTER_ROOT+key+'.'+source.format,stop,'low')).blob();
-      if (stop.aborted) return;
-      const image=await createImageBitmap(blob);
-      if (stop.aborted || cache.has(key) || image.width!==256 || image.height!==256) image.close();
-      else ahead.set(key,{image,source:tile});
-    },detailed ? 2 : 1);
+    await photos(tiles.filter(tile=>!ahead.has(prefix+tile.key)),stop,0,null,moving);
   }
   async function paint(map,style,ctx,signal,changed,heading,view) {
     let source=RASTER_STYLES[style];
     if (!source) return false;
     if (style==='terrain' && map.zoom<4) source=RASTER_STYLES.shade;
+    const photo=style==='aerial';
     const requested=clamp(Math.floor(map.zoom),source.min,source.max);
-    const {base:tiles,sharp,zoom:z}=detailed && style==='aerial' && Number.isFinite(heading)
-      ? flightTiles(map,requested,heading) : {base:visibleTiles(map,requested),sharp:[],zoom:requested};
+    const flight=photo && detailed && Number.isFinite(heading);
+    const wideView=photo && wideFlight(view);
+    const {base:tiles,sharp,zoom:z}=flight
+      ? flightTiles(map,requested,heading,view) : {base:visibleTiles(map,requested),sharp:[],zoom:requested};
+    if (photo && !flight && view) orderAerialTiles(tiles,map,view);
     const wanted=sharp.length ? tiles.concat(sharp) : tiles;
     const prefix=source.path+'/';
     for (const tile of wanted) {
       if (protectedKeys.size>=(detailed ? 192 : 108)) break;
       protectedKeys.add(prefix+tile.key);
     }
-    for (const tile of wanted) {
-      const key=prefix+tile.key,entry=ahead.get(key);
-      if (!entry) continue;
+    function promote(key) {
+      const entry=ahead.get(key);
+      if (!entry) return;
       ahead.delete(key);
       if (cache.has(key)) entry.image.close();
       else remember(key,entry);
+    }
+    for (const tile of wanted) promote(prefix+tile.key);
+    // Promote before indexing the cache below: trim() may evict a detail.
+    if (photo && ahead.size && z>source.min) for (const tile of tiles) {
+      if (!cache.has(prefix+tile.key)) promote(prefix+(z-1)+'/'+Math.floor(tile.x/2)+'/'+Math.floor(tile.y/2));
     }
     const details=new Map();
     // A sharp tile fetched for the previous near field can still cover part
@@ -407,25 +521,36 @@ export function createGroundImagery() {
       }
     }
     if (sharp.length) {
-      // Interleave one detail download with two base tiles. Register its
+      // Interleave detail and base tiles from the start. Register each
       // parent before the first await, so a late base response always
       // redraws any finer original that has already arrived.
       const scale=2**(requested-z);
       const coarse=missing.splice(0);
-      let i=0;
+      let i=wideView ? Math.min(moving ? 8 : 4,coarse.length) : 0;
+      missing.push(...coarse.slice(0,i));
       for (const tile of sharp) {
         const key=prefix+tile.key;
         if (cache.has(key)) continue;
         const parent=z+'/'+Math.floor(tile.x/scale)+'/'+Math.floor(tile.y/scale);
         if (!details.has(parent)) details.set(parent,[]);
         details.get(parent).unshift(key);
-        if (i<coarse.length) missing.push(coarse[i++]);
-        if (i<coarse.length) missing.push(coarse[i++]);
+        if (i<coarse.length && (!moving || wideView)) missing.push(coarse[i++]);
         missing.push(tile);
+        if (i<coarse.length && moving && !wideView) missing.push(coarse[i++]);
       }
       missing.push(...coarse.slice(i));
     }
-    if (!detailed && style==='aerial' && view && missing.length>1) orderAerialTiles(missing,map,view);
+    function draw(tile,entry) {
+      if (signal.aborted) return;
+      drawRasterTile(ctx,map,{...tile,...entry});
+      drawDetails(tile);
+      received=true;
+      changed(tileRect(map,tile));
+    }
+    if (photo) {
+      await photos(missing,signal,ring++,draw,moving,wideView);
+      return received;
+    }
     if (missing.length) await afterSceneBuild();
     await visitTiles(missing,signal,async tile=>{
       const key=prefix+tile.key;
@@ -441,10 +566,7 @@ export function createGroundImagery() {
           remember(key,entry);
         }
       }
-      drawRasterTile(ctx,map,{...tile,...entry});
-      drawDetails(tile);
-      received=true;
-      changed(tileRect(map,tile));
+      draw(tile,entry);
     });
     return received;
   }
