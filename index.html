@@ -3,19 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.googletagmanager.com; worker-src 'self'; style-src 'self'; img-src 'self' https://*.google-analytics.com; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://cyberjapandata.gsi.go.jp https://cyberjapandata2.gsi.go.jp https://maps.gsi.go.jp https://mreversegeocoder.gsi.go.jp https://openmeteo.s3.amazonaws.com https://tiles.openfreemap.org https://api.plateauview.mlit.go.jp https://assets.cms.plateau.reearth.io https://www.jma.go.jp/bosai/amedas/const/amedastable.json; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.googletagmanager.com; worker-src 'self'; style-src 'self'; img-src 'self' https://*.google-analytics.com; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://cyberjapandata.gsi.go.jp https://cyberjapandata2.gsi.go.jp https://maps.gsi.go.jp https://mreversegeocoder.gsi.go.jp https://openmeteo.s3.amazonaws.com https://tiles.openfreemap.org https://api.plateauview.mlit.go.jp https://assets.cms.plateau.reearth.io https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com https://stac.overturemaps.org https://www.jma.go.jp/bosai/amedas/const/amedastable.json; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="description" content="気象庁のMSMの3時間予報を、風・降水・雲・湿数の立体地図で見るツール。">
   <meta name="theme-color" content="#101318">
   <title>Weather Model 3D Viewer | Bousai Wx Lab</title>
-  <link rel="stylesheet" href="style.css?v=msm-city-1">
+  <link rel="stylesheet" href="style.css?v=msm-buildings-2">
   <link rel="icon" href="bousai-wx-lab-icon.png" type="image/png">
   <meta name="referrer" content="no-referrer">
   <link rel="canonical" href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/">
   <link rel="preload" href="boundaries.json" as="fetch" crossorigin>
-  <link rel="modulepreload" href="volume-viewer.js?v=msm-plateau-1">
+  <link rel="modulepreload" href="volume-viewer.js?v=msm-buildings-2">
   <link rel="modulepreload" href="volume-flight-models.js?v=flight-model-visibility-1">
   <link rel="modulepreload" href="archive.js?v=reuse-1">
-  <script type="module" src="forecast-3d.js?v=msm-plateau-1"></script>
+  <script type="module" src="forecast-3d.js?v=msm-buildings-2"></script>
   <script type="module" src="analytics-consent.js?v=2"></script>
 </head>
 <body>
@@ -93,7 +93,11 @@
           <b>右クリック</b><span>一時停止・操縦設定</span>
           <span class="flight-launch"><b>離陸</b>　左クリック</span>
         </div>
-        <div class="volume-credit"><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a><span data-plateau-credit hidden> · <a href="https://www.mlit.go.jp/plateau/open-data/" target="_blank" rel="noopener">PLATEAU（加工）</a></span><span id="volume-labels-credit" hidden> · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a></span></div>
+        <div class="volume-credit"><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a><span id="volume-labels-credit" hidden> · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a></span></div>
+        <div class="building-credit">
+          <a data-city-credit="PLATEAU" href="https://www.mlit.go.jp/plateau/open-data/" target="_blank" rel="noreferrer" hidden>PLATEAU（加工）</a>
+          <a data-city-credit="Overture" href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noreferrer" hidden>© Overture Maps Foundation</a>
+        </div>
       </div>
       <section class="flight-panel" aria-label="飛行操作">
         <div class="flight-info">
@@ -236,6 +240,14 @@
               <label><input type="checkbox" name="buildings" checked> 3D建物</label>
               <button type="button" name="cityView" title="実寸で丸の内の街並みを表示">東京駅上空へ</button>
             </div>
+            <select name="cityExamples" aria-label="日本の街並みへ">
+              <option value="">日本の街並みへ</option>
+              <option value="akita">秋田駅周辺</option>
+              <option value="asahikawa">旭川駅周辺</option>
+              <option value="shinjuku">新宿・高層ビル街</option>
+              <option value="yokohama">横浜・みなとみらい</option>
+              <option value="osaka">大阪・梅田</option>
+            </select>
             <label><input type="checkbox" name="ways" checked> 道路・鉄道・河川</label>
             <small data-city-status></small>
             <label><input type="checkbox" id="volume-labels" checked> 地名・施設名</label>
@@ -291,7 +303,7 @@
             <p>湿数では、モデルの気温と相対湿度から求めた湿数が指定値以下の領域を表示します。</p>
             <p>地形には国土地理院の標高を使い、未提供域はモデル標高で補います。等圧線は海面更正気圧です。</p>
             <p>アメダス地点は<a href="https://www.jma.go.jp/bosai/amedas/const/amedastable.json">気象庁の地点一覧</a>の座標をもとに、地表に黄色い丸で示します。遠くでは丸を小さく描き、近くでは地点名も表示します。</p>
-            <p>「3D建物」「道路・鉄道・河川」は初期状態でオンです。「東京駅上空へ」で丸の内を実寸表示できます。地上5 km以下で、周辺の建物を読み込みます。建物は地形の高さの倍率にかかわらず実寸相当で描きます。飛行時の接触判定と着陸は地表のみです。道路・鉄道・河川の幅は目安です。</p>
+            <p>「3D建物」「道路・鉄道・河川」は初期状態でオンです。「東京駅上空へ」「日本の街並みへ」で選んだ街に移動し、建物と道路をオンにして地形の高さを等倍に戻します。地上5 km以下で、周辺の建物を読み込みます。建物は地形の高さの倍率にかかわらず実寸相当で描きます。飛行時の接触判定と着陸は地表のみです。道路・鉄道・河川の幅は目安です。</p>
             <p>PLATEAUの整備地域では、上空からは建物の輪郭と高さ（LOD1）、地上1 km未満では屋根の形（LOD2）、100 m未満では外壁の凹凸など（LOD3）まで、利用できる範囲で表示します。「軽量」はLOD1を使い、「通常」は形状を優先します。「高解像度」では屋根や壁の写真があれば使うため、通信量が増えます。</p>
             <p>「海岸線」と「県境」は、上から見下ろすと雲越しに表示されます。手前の山に隠れる部分や、水平に近い視点では表示されません。色と太さはそれぞれ調整できます。日本の海岸線は<a href="https://maps.gsi.go.jp/development/vt.html">国土地理院最適化ベクトルタイル</a>の海域と海岸線から作成し、近づくと表示範囲に応じて詳しくなります。海外などの広域の海岸線は<a href="https://www.naturalearthdata.com/about/terms-of-use/">Natural Earth</a>、県境は国土地理院最適化ベクトルタイルの行政区画界線を加工して使用しています。</p>
             <p>「太陽高度を再現」をオンにすると、予報日時に応じた太陽の位置と日照を表示します。太陽の方位と高度は中心地点を基準に、実時間と同じ速さで変わります。夜間も地図を読める明るさを保ちます。</p>
@@ -300,8 +312,9 @@
           <details><summary>出典・利用上の注意</summary>
             <p>気象庁メソモデル（MSM）の地上と上層16面を、Open-Meteoの加工した<a href="https://registry.opendata.aws/open-meteo/">公開格子データ</a>（<a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>）から取得し、Viewerで補間・描画しています。直近7日間の初期値のうち、地上と上層のFT3がそろった回を表示します。</p>
             <p>表示はモデル予報と推定です。警報・注意報や避難情報は<a href="https://www.jma.go.jp/bosai/">気象庁の防災情報</a>や自治体で確認してください。</p>
-            <p>建物は国土交通省の<a href="https://www.mlit.go.jp/plateau/open-data/">3D都市モデル（Project PLATEAU）</a>を加工し、地形に合わせて配置しています。整備年度や詳しさは地域によって異なります。未整備の場所や読み込み中は、OpenFreeMapの建物で補います。補完した建物の高さには推定値が含まれます。</p>
-            <p>予報・地図の取得先に通信元のIPアドレスと要求URLが伝わります。地名の照会には表示中の地図座標を使います。地名、建物、道路などの取得時には、表示地域に対応する区画をOpenFreeMapに送ります。3D建物の表示には、PLATEAUの配信元から表示地域のデータを取得します。</p>
+            <p>建物は国土交通省の<a href="https://www.mlit.go.jp/plateau/open-data/">3D都市モデル（Project PLATEAU）</a>を加工し、地形に合わせて配置しています。整備年度や詳しさは地域によって異なります。PLATEAUのない場所や読み込み中は、<a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noreferrer">© OpenStreetMap contributors, Overture Maps Foundation</a>（<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noreferrer">ODbL</a>）とOpenFreeMapの建物で補います。</p>
+            <p>地上1 km未満では「通常」「高解像度」で、記録がある建物の屋根の形や向きも再現します。高さには推定値を含みます。高さの記録がない場合は階数から1階約3 mで計算し、輪郭しか分からない場合は仮に3 mで表示します。屋根や外壁の色、窓にも推定を含みます。</p>
+            <p>予報・地図の取得先に通信元のIPアドレスと要求URLが伝わります。地名の照会には表示中の地図座標を使います。地名、建物、道路などの取得時には、表示地域に対応する区画をOpenFreeMapに送ります。3D建物の表示時にはPLATEAUとOverture Mapsの配信元からも表示地域のデータを取得します。</p>
             <p>アクセス解析を許可すると、Google Analytics にこのツールの固定URL・タイトルと、ブラウザーや端末に関する標準の閲覧情報が送信されます。ユーザー・イベント単位のデータの保持期間は2か月です。表示設定パネルの一番下にある「解析設定」からいつでも選択を変更できます。</p>
           </details>
           <small class="volume-controls-note">ホイールで前進・後退 · ドラッグで移動 · Shift＋ドラッグで見回し · ダブルクリックで地点移動</small>

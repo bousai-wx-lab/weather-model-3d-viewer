@@ -2,7 +2,7 @@ import { coordinateLabel, surfaceCourse, surfaceOffset, wrapLongitude } from './
 import { bindPlaceSearch } from './place-search.js?v=msm-city-1';
 import { acceleration, fromSlider, globeTurn, heightText, levelStep, lookLimit, maximumHeight,
   reliefAt, spaceBlend, toSlider, travelLimit } from './globe-navigation.js?v=msm-city-1';
-import { createCityScene } from './urban-scene.js?v=msm-plateau-1';
+import { createCityScene } from './urban-scene.js?v=msm-buildings-2';
 import { flightRenderer } from './volume-flight-render.js?v=flight-mobile-1';
 import { flightModels } from './volume-flight-models.js?v=flight-model-visibility-1';
 import { oceanGrid } from './volume-cloud-patterns.js?v=reuse-1';
@@ -137,17 +137,28 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   const imagery=createGroundImagery();
   const places=createPlaceLabels(get('names'),get('labels'),geographicNames,surfaceHeight,point=>renderedHeight(point)+1);
   const town=createCityScene(dialog,()=>{mapStatus();refresh();},renderedHeight);
-  town.jump.onclick=()=>{
-    if (!data || bird) return;
+  const cityViews={
+    tokyo:[139.76489,35.68172,.74,-1.91,155],
+    akita:[140.1272,39.7168,.53,-1.83,185],
+    asahikawa:[142.3578,43.7627,.52,-.35,175],
+    shinjuku:[139.6971,35.689,.48,1.45,320],
+    yokohama:[139.6375,35.454,.44,.57,270],
+    osaka:[135.4945,34.699,.53,-.28,245]
+  };
+  function showCity([lon,lat,pitch,yaw,agl]) {
+    if (bird || !inForecast(lon,lat)) return;
     remember();
     setMode('eye');
-    // Look along the open approach from the Imperial Palace so nearby
-    // towers don't obscure the station facade and roof.
-    view.lon=139.76489; view.lat=35.68172;
-    view.pitch=.74; view.yaw=-1.91;
+    Object.assign(view,{lon,lat,pitch,yaw});
     get('relief').value='1';
-    setEyeHeight(155);
-    updateSun(); cameraChanged(); rebuild();
+    setEyeHeight(agl);
+    town.enable(); updateSun(); cameraChanged(); rebuild();
+  }
+  town.jump.onclick=()=>showCity(cityViews.tokyo);
+  town.choices.onchange=()=>{
+    const target=cityViews[town.choices.value];
+    town.choices.value='';
+    if (target) showCity(target);
   };
   get('labels').onchange=()=>{
     if (scene) places.load(scene);

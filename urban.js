@@ -1,6 +1,6 @@
 // Data only. Ground contact, altitude and the forecast remain independent
 // of the visual building heights and illustrative line widths.
-import { Protobuf, decodeGeometry, longitude, latitude, xIndex, yIndex } from './basemap.js?v=volume-ground-2';
+import { Protobuf, decodeGeometry, longitude, latitude, xIndex, yIndex } from './basemap.js?v=msm-buildings-2';
 import { fetchTile } from './volume-ground.js?v=msm-city-1';
 import { wrapLongitude } from './global-coordinates.js?v=msm-city-1';
 
@@ -50,7 +50,7 @@ function cross(a,b,c) {
 // Tile y increases southward. Clockwise exteriors have positive area.
 // Simple convex footprints need no extra roof vertices. For concavities
 // and courtyards, pair crossings between consecutive vertex latitudes.
-function roofTriangles(rings) {
+export function roofTriangles(rings) {
   const outer=rings[0],out=[];
   if (rings.length===1 && outer.every((p,i)=>cross(p,outer[(i+1)%outer.length],outer[(i+2)%outer.length])>=0)) {
     for (let i=2;i<outer.length;i++) out.push([outer[0],outer[i-1],outer[i]]);

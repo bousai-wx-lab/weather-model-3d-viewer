@@ -42,8 +42,9 @@ const signed = (value) => value % 2 ? -(value + 1) / 2 : value / 2;
 export const latitude = (tileY, count) => Math.atan(Math.sinh(Math.PI * (1 - 2 * tileY / count))) * (180 / Math.PI);
 export const longitude = (tileX, count) => tileX * 360 / count - 180;
 export const xIndex = (lon, count) => (lon + 180) * count / 360;
+export const MAX_MERCATOR_LAT = latitude(0, 1);
 export const yIndex = (lat, count) => {
-  const angle = Math.min(85, Math.max(-85, lat)) * Math.PI / 180;
+  const angle = Math.min(MAX_MERCATOR_LAT, Math.max(-MAX_MERCATOR_LAT, lat)) * Math.PI / 180;
   return (1 - Math.asinh(Math.tan(angle)) / Math.PI) * count / 2;
 };
 
@@ -525,3 +526,5 @@ export class RasterBasemap {
     return detailTiles;
   }
 }
+
+export {tileId,directory,findEntry};

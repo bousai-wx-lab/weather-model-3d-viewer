@@ -1,7 +1,7 @@
 {
   "tool_slug": "weather-model-3d-viewer",
   "generator": "Weather Model 3D Viewer release inventory",
-  "generated_at": "2026-12-17T05:09:55.858908+00:00",
+  "generated_at": "2026-12-17T05:56:20.955427+00:00",
   "files": [
     {
       "path": ".github/workflows/privacy-gate.yml",
@@ -53,8 +53,8 @@
     },
     {
       "path": "basemap.js",
-      "bytes": 19130,
-      "sha256": "13f2744b2177342717b67c910a6c447a9953f7240fb027dfe30238e55dda1fa5",
+      "bytes": 19244,
+      "sha256": "e76278ce8fa3fa26bb941557883cac9e502e226ad7ec65d202e40d0fb057ed7a",
       "mime_type": "text/javascript"
     },
     {
@@ -70,6 +70,12 @@
       "mime_type": "application/octet-stream"
     },
     {
+      "path": "city-roofs.js",
+      "bytes": 6602,
+      "sha256": "95c30fd25f22f0cc81c19ee10eae4bb34adf2c4491e7ffcd34d5b45a97a1c2c8",
+      "mime_type": "text/javascript"
+    },
+    {
       "path": "draco/LICENSE.txt",
       "bytes": 14091,
       "sha256": "036e2d5adc1285139a927c3dc1f10bc8529bf1114e5db483adecc74cc9a6d5c4",
@@ -83,8 +89,8 @@
     },
     {
       "path": "forecast-3d.js",
-      "bytes": 4148,
-      "sha256": "f022a6f67bdd7c89fa5143f9a10964ebf5ddcf1addda58df71816a8b184338e3",
+      "bytes": 4150,
+      "sha256": "9635f34e0c1aaaf9503264b4250b72e0d5e7ff4b6cd9c6130b639ed79d055579",
       "mime_type": "text/javascript"
     },
     {
@@ -119,8 +125,8 @@
     },
     {
       "path": "index.html",
-      "bytes": 36720,
-      "sha256": "ee50e304f839deec8ffb93ac86067d28a567875dd9377dbe097f824b61cf483b",
+      "bytes": 38217,
+      "sha256": "82a899195ede3f3f967d1a9d7cd01eab0276f534901953a6b8ae1ad49b79c15a",
       "mime_type": "text/html"
     },
     {
@@ -166,6 +172,12 @@
       "mime_type": "text/javascript"
     },
     {
+      "path": "overture.js",
+      "bytes": 15439,
+      "sha256": "1f778e2c30fa39c642a23b4ec48328420c65a26a837e23565afc8332060c3d40",
+      "mime_type": "text/javascript"
+    },
+    {
       "path": "place-search.js",
       "bytes": 12381,
       "sha256": "1e231b7db20206bb5cd403712c6705b49d2b28c1de48636897d35226c3f0ca42",
@@ -185,8 +197,8 @@
     },
     {
       "path": "plateau-scene.js",
-      "bytes": 6008,
-      "sha256": "06c121c09beeda2e8e213911f9063dfd1a018bacf53fc16c9df03e1ce6c61c36",
+      "bytes": 6947,
+      "sha256": "157c7dca7557306fcc881e42a691ab8ec51648587a2c14cece72775823f19ef9",
       "mime_type": "text/javascript"
     },
     {
@@ -209,8 +221,8 @@
     },
     {
       "path": "release-allowlist.json",
-      "bytes": 7424,
-      "sha256": "cb40a340c50856cbca3ebd0a0bd95b4b0988134569163a6fa0cecb38220e4ad4",
+      "bytes": 7626,
+      "sha256": "da2c56a6d43cafc4e3381435dd764a07419b28093b5d6469ceedd643b17ade2d",
       "mime_type": "application/json"
     },
     {
@@ -251,8 +263,8 @@
     },
     {
       "path": "style.css",
-      "bytes": 99349,
-      "sha256": "1f26d30c68ef8b3bcb3befa8a7968bf74354dceac92d41b8139b946c69b6ba8f",
+      "bytes": 100213,
+      "sha256": "9abb9ffabcb5787427d8b76d12f7f5261042b9f6fe93b4879fcdd0f3d47465c9",
       "mime_type": "text/css"
     },
     {
@@ -269,14 +281,14 @@
     },
     {
       "path": "urban-scene.js",
-      "bytes": 10221,
-      "sha256": "53435189a53c5f15407175bb9bb9a00ad626e70128fb3647b012206674c5a6bb",
+      "bytes": 13424,
+      "sha256": "623210c520af4f73b0b9ecacefbfc851257a1f53e8e60a0d21e5ff63eaed520c",
       "mime_type": "text/javascript"
     },
     {
       "path": "urban.js",
-      "bytes": 12913,
-      "sha256": "d86d79db94b01e49aecf71ecddc51f5d15d873b2bbeb09f80635903086d4adc0",
+      "bytes": 12920,
+      "sha256": "d4d1c28b925597d8e0165d1dbdfe4ee9502651c79ba628ea057a4675d500e8b1",
       "mime_type": "text/javascript"
     },
     {
@@ -455,8 +467,8 @@
     },
     {
       "path": "volume-viewer.js",
-      "bytes": 140824,
-      "sha256": "2f1da21bc978513e9697e9aa5be19e6981d7199a10f5806624ba53de77b4ef43",
+      "bytes": 141201,
+      "sha256": "22155e929f27e31e926e6daf538778162cb30c1a26f8f4f44b6c439862769c44",
       "mime_type": "text/javascript"
     },
     {

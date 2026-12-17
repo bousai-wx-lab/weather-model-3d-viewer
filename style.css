@@ -1664,3 +1664,14 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
   .place-results { max-height: 124px; }
   #volume-distance { font-size: 10px; }
 }
+
+.volume-controls [name="cityExamples"] { width: 100%; min-width: 0; margin: 3px 0 6px; font-size: 13px; }
+.volume-controls [data-city-status] { display: block; line-height: 1.55; overflow-wrap: anywhere; }
+.building-credit { position: absolute; bottom: 4px; right: 6px; display: flex; flex-wrap: wrap;
+  justify-content: end; gap: 2px 5px; max-width: calc(100% - 12px); font-size: 10px; line-height: 1.45; pointer-events: none; }
+.building-credit a { color: #d7e5eb; background: #101921df; padding: 1px 4px; border-radius: 3px; pointer-events: auto; }
+@media (max-width: 760px), (max-height: 520px) {
+  #volume-dialog .volume-credit { inset: auto 5px 0 auto; font-size: 9px; max-width: calc(100% - 10px); }
+  .building-credit { bottom: 16px; font-size: 9px; }
+  #volume-dialog .volume-stage:has([data-city-credit]:not([hidden])) #volume-scale { bottom: 36px; }
+}
