@@ -2667,7 +2667,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       return;
     }
     if (g.mode==='look') {
-      // Match Shift-drag directions, with the same reach in either orientation.
+      // Keep two-finger directions independent of mouse Shift-drag.
       const radiansPerPixel=.7/deg;
       view.yaw+=dx*radiansPerPixel;
       view.pitch-=dy*radiansPerPixel;
@@ -2706,8 +2706,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (e.shiftKey) {
       grab=null;
       useCameraPosition();
-      // Left increases compass bearing clockwise. Up increases depression.
-      view.yaw+=dx*.007; view.pitch-=dy*.006;
+      // Right increases compass bearing clockwise. Down increases depression.
+      view.yaw-=dx*.007; view.pitch+=dy*.006;
     } else {
       if (grab?.id!==e.pointerId) grab=startGrab(e,...prev);
       if (grab.phoneScale) {
