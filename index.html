@@ -7,17 +7,17 @@
   <meta name="description" content="気象庁のMSMの3時間予報を、風・降水・雲・湿数の立体地図で見るツール。">
   <meta name="theme-color" content="#101318">
   <title>Weather Model 3D Viewer | Bousai Wx Lab</title>
-  <link rel="stylesheet" href="style.css?v=locator-names-1">
+  <link rel="stylesheet" href="style.css?v=place-temp-1">
   <link rel="icon" href="bousai-wx-lab-icon.png" type="image/png">
   <meta name="referrer" content="no-referrer">
   <link rel="canonical" href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/">
   <link rel="preload" href="boundaries.json" as="fetch" crossorigin>
-  <link rel="modulepreload" href="volume-viewer.js?v=terrain-drag-1">
+  <link rel="modulepreload" href="volume-viewer.js?v=place-temp-1">
   <link rel="modulepreload" href="volume-flight-models.js?v=flight-model-visibility-1">
   <link rel="modulepreload" href="archive.js?v=reuse-1">
-  <script type="module" src="forecast-3d.js?v=terrain-drag-1"></script>
+  <script type="module" src="forecast-3d.js?v=place-temp-1"></script>
   <script type="module" src="analytics-consent.js?v=2"></script>
-  <script type="module" src="viewer-language.js?v=locator-names-1"></script>
+  <script type="module" src="viewer-language.js?v=place-temp-1"></script>
 </head>
 <body>
   <dialog open id="volume-dialog" aria-labelledby="volume-title">
@@ -264,6 +264,7 @@
             <label><input type="checkbox" name="ways" checked> 道路・鉄道・河川</label>
             <small data-city-status></small>
             <label><input type="checkbox" id="volume-labels" checked> 地名・施設名</label>
+            <label title="地点名の横に地上2mの予報気温を表示"><input type="checkbox" id="volume-temperature" checked> 地上気温</label>
             <label><input type="checkbox" id="volume-coast" aria-controls="volume-coast-style" checked> 海岸線</label>
             <div class="volume-ground-line-style" id="volume-coast-style">
               <label class="volume-control-row">線の色 <input type="color" id="volume-coast-color" value="#000000" aria-label="海岸線の色"></label>

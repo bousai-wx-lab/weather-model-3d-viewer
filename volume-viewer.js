@@ -8,8 +8,8 @@ import { flightModels } from './volume-flight-models.js?v=flight-model-visibilit
 import { oceanGrid } from './volume-cloud-patterns.js?v=reuse-1';
 import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=cloud-flight-1';
 import { canvasGraphics } from './volume-canvas.js?v=cloud-flight-1';
-import { createPlaceLabels, createLocatorLabels } from './volume-labels.js?v=locator-names-1';
-import { viewerLanguageChange, viewerLocale, viewerMessage } from './viewer-language.js?v=locator-names-1';
+import { createPlaceLabels, createLocatorLabels, createPlaceTemperatures } from './volume-labels.js?v=place-temp-1';
+import { viewerLanguageChange, viewerLocale, viewerMessage } from './viewer-language.js?v=place-temp-1';
 import { groundLineOpacity,createGroundLineOverlay,createGroundImagery,groundMap,loadElevation,pressureOverlay,createSeaMask } from './volume-ground.js?v=msm-city-1';
 import { camera } from './volume-ground-cpu.js?v=reuse-1';
 import { createVolumeCoast } from './volume-coast.js?v=reuse-1';
@@ -278,7 +278,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   let stations;
   let prefectureLines,prefectureRequest;
   const imagery=createGroundImagery();
-  const places=createPlaceLabels(get('names'),get('labels'),geographicNames,surfaceHeight,point=>renderedHeight(point)+1);
+  const temperatures=createPlaceTemperatures(get('temperature'),get('names'));
+  const places=createPlaceLabels(get('names'),get('labels'),geographicNames,surfaceHeight,point=>renderedHeight(point)+1,temperatures);
   const town=createCityScene(dialog,()=>{mapStatus();refresh();},renderedHeight);
   const cityViews={
     tokyo:[139.76489,35.68172,.74,-1.91,155],
@@ -1211,6 +1212,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const coast=pathFor(context.geometry.coast,true);
     const borders=pathFor(context.geometry.prefectures ?? [],false);
     const position=bindLocator(locator,resetLocator,{
+      temperatures,
       x,y,geography:geographicNames,allowed:inForecast,
       coordinates:(u,v)=>[lon+(u-.5)*step/kx,lat+(.5-v)*step/KM_LAT],
       paint(left,top,zoom) {
@@ -3400,7 +3402,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const { end: start, run }=context;
     const request=new AbortController();
     controller=request;
-    data=grid=null;
+    data=grid=null; temperatures.setFields(null);
     setWindLayers([]);
     windStrata.clear(); flow=null; windView=null; windUploadPending=false; windColors.setLines([]);
     get('names').hidden=true;
@@ -3414,6 +3416,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       const fields=await load(context.key,run,start,request.signal);
       if (request.signal.aborted) return;
       data=fields;
+      temperatures.setFields(fields);
       setWindLayers(fields.levels);
       showStyle();
       void prepareGroundPhase(); void prepareClouds();
@@ -3428,7 +3431,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       modelLabel();
     } catch (error) {
       if (!request.signal.aborted) {
-        stopGround(); graphics?.clear(); data=grid=null;
+        stopGround(); graphics?.clear(); data=grid=null; temperatures.setFields(null);
         message(error.message || 'この時刻の3Dデータを取得できません。');
       }
     }
@@ -3446,7 +3449,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     cancelAnimationFrame(animation); animation=0; clearMapPointers();
     last=lastRain=0; cameraReadoutPending=false;
     clearTimeout(recenterTimer); recenterTimer=0;
-    data=grid=null; graphics?.clear(true); context=null;
+    data=grid=null; temperatures.setFields(null); graphics?.clear(true); context=null;
     flow=null; windColors.setLines([]);
     coastData.pause();
     for (const {overlay} of groundLines) overlay.hide();

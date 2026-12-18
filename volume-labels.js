@@ -2,7 +2,8 @@ import { Protobuf, decodeGeometry, latitude, longitude, visibleTiles } from './b
 import { clamp, earthRadius } from './volume-data.js?v=lean-ft3-1';
 import { fetchTile, visitTiles } from './volume-ground.js?v=msm-city-1';
 import { regionalEnglishName } from './place-search.js?v=map-labels-1';
-import { viewerLanguageChange, viewerLocale } from './viewer-language.js?v=locator-names-1';
+import { gridSample } from './layers.js?v=gsm-native-times';
+import { viewerLanguageChange, viewerLocale, temperatureFormatter } from './viewer-language.js?v=place-temp-1';
 
 const decoder=new TextDecoder();
 const nameField=/^name[:_](ja|en|es|pt|fr|de|zh|zh-Hans|zh-Hant|ko|id|hi|ar|ru|tr|vi|latin|nonlatin|ja-Latn|ko-Latn|int)$/;
@@ -19,6 +20,80 @@ const bayNames=new Map([
   ['東京港10号その2埋立地','Tokyo Port Reclaimed Land No. 10-2'],
   ['大井ふ頭その1・その2埋立地','Oi Wharf Reclaimed Land Nos. 1 and 2'],
 ]);
+// Use the selected forecast's 2 m grid, including for labels at observing sites.
+function temperatureColor(celsius) {
+  if (celsius<-10) return '#bea5ff';
+  if (celsius<0) return '#81adff';
+  if (celsius<5) return '#72d6ff';
+  if (celsius<10) return '#75f0ff';
+  if (celsius<15) return '#a3ffde';
+  if (celsius<20) return '#f4ffd5';
+  if (celsius<25) return '#ffe37d';
+  if (celsius<30) return '#ffb354';
+  if (celsius<35) return '#ff8753';
+  return '#ff646e';
+}
+
+export function createPlaceTemperatures(toggle,host) {
+  const measure=document.createElement('canvas').getContext('2d');
+  const family=getComputedStyle(host).fontFamily;
+  const subscribers=new Set();
+  let fields,cache=new WeakMap(),format=temperatureFormatter();
+  function refresh() {
+    cache=new WeakMap();
+    for (const redraw of subscribers) redraw();
+  }
+  toggle.addEventListener('change',refresh);
+  document.addEventListener(viewerLanguageChange,()=>{
+    format=temperatureFormatter();
+    refresh();
+  });
+  function sample(point) {
+    const value=gridSample(fields.surfaceGrid,point)(fields.ground.temperature_2m);
+    return value;
+  }
+  function caption(label,size) {
+    if (!toggle.checked || !fields || label.placeClass==='country' || label.placeClass==='state') return null;
+    const cached=cache.get(label);
+    if (cached===null || cached?.size===size) return cached;
+    const value=sample(label.point);
+    let item=null;
+    if (Number.isFinite(value)) {
+      const text=format(value);
+      measure.font='750 '+size+'px '+family;
+      // Include the gap and the outer stroke in both collision tests.
+      item={text,size,color:temperatureColor(value),width:Math.ceil(measure.measureText(text).width)+6};
+    }
+    cache.set(label,item);
+    return item;
+  }
+  return {caption,subscribe(redraw){subscribers.add(redraw);},setFields(next){
+    if (next===fields) return;
+    fields=next;
+    refresh();
+  }};
+}
+
+function writeLabel(element,name,temperature) {
+  if (element.firstChild?.nodeValue!==name) element.textContent=name;
+  let value=element.lastElementChild;
+  if (!temperature) {
+    value?.remove();
+    return;
+  }
+  if (!value) {
+    value=document.createElement('bdi');
+    value.className='place-temperature';
+    value.dir='ltr';
+    element.append(value);
+  }
+  if (value.textContent!==temperature.text) value.textContent=temperature.text;
+  if (value.dataset.color!==temperature.color) {
+    value.style.color=temperature.color;
+    value.dataset.color=temperature.color;
+  }
+}
+
 function localName(names,lang) {
   const native=names.ja || names.nonlatin || names.local;
   const usable=value=>typeof value==='string' && value.trim() && value.length<=42;
@@ -128,7 +203,7 @@ async function readNames(tile,template,signal,priority='auto') {
 
 // The inset is independent of the 3D camera. Project only its visible
 // places, using the same language fallbacks and tile cache as the main map.
-export function createLocatorLabels(host,{wrap,x,y,coordinates,allowed=()=>true,geography}) {
+export function createLocatorLabels(host,{temperatures,wrap,x,y,coordinates,allowed=()=>true,geography}) {
   const layer=document.createElement('span');
   layer.className='locator-labels';
   layer.setAttribute('aria-hidden','true');
@@ -187,7 +262,8 @@ export function createLocatorLabels(host,{wrap,x,y,coordinates,allowed=()=>true,
         if (widths.size>=512) widths.clear();
         widths.set(id,Math.ceil(measure.measureText(name).width)+2);
       }
-      const span=widths.get(id)+7;
+      const temp=temperatures.caption(label,size);
+      const span=widths.get(id)+7+(temp?.width||0);
       for (const reverse of [false,true]) {
         const l=reverse ? px+2-span : px-2,r=l+span,t=py-7,b=py+7;
         if (l<3 || r>width-3 || rectangles.some(([x0,y0,x1,y1])=>l<x1+4 && r>x0-4 && t<y1+2 && b>y0-2)) continue;
@@ -197,7 +273,7 @@ export function createLocatorLabels(host,{wrap,x,y,coordinates,allowed=()=>true,
         el.dataset.lon=label.point[0]; el.dataset.lat=label.point[1];
         const dot=document.createElement('span'),text=document.createElement('span');
         dot.className='locator-label-dot'; text.className='locator-label-text';
-        text.textContent=name;
+        writeLabel(text,name,temp);
         el.append(dot,text);
         selected.push(el);
         rectangles.push([l,t,r,b]);
@@ -254,7 +330,7 @@ export function createLocatorLabels(host,{wrap,x,y,coordinates,allowed=()=>true,
         return [Number(element.dataset.lon),Number(element.dataset.lat)];
     }
   }
-  document.addEventListener(viewerLanguageChange,render);
+  temperatures.subscribe(render);
   new ResizeObserver(render).observe(host);
   return {update,movePin,hit};
 }
@@ -299,10 +375,10 @@ function projector(view,width,height,elevation,heights) {
   };
 }
 
-export function createPlaceLabels(host,toggle,geography,elevation,stationElevation) {
+export function createPlaceLabels(host,toggle,geography,elevation,stationElevation,temperatures) {
   let request,scene,currentView,names=[],base=[],stamp='',version=0;
   const measure=labelMetrics(host);
-  document.addEventListener(viewerLanguageChange,updated);
+  temperatures.subscribe(updated);
   // Reserve the readouts and locator without forcing layout on each flight frame.
   const overlays=host.parentElement.querySelectorAll('.volume-site, #volume-locator, #volume-locator-reset, #volume-scale, .volume-credit');
   let reserved=[];
@@ -402,8 +478,10 @@ export function createPlaceLabels(host,toggle,geography,elevation,stationElevati
     const boxes=[],seen=new Set();
     const budget=Math.max(5,Math.min(26,Math.round(width*height/38000)));
     for (const c of candidates) {
-      const {name,type,size,span}=c.label;
+      const {name,type,size,span:baseSpan}=c.label;
       if (seen.has(name)) continue;
+      const temp=temperatures.caption(c.label,size);
+      const span=baseSpan+(temp?.width||0);
       const left=Math.round(c.x+(type==='amedas' ? 6 : 0)),top=Math.round(c.y-9),right=left+span;
       if (right>width-4 || top<4 || top+18>height-4 ||
           reserved.some(([l,t,r,b])=>left<r+4 && right>l-4 && top<b+4 && top+18>t-4) ||
@@ -412,7 +490,7 @@ export function createPlaceLabels(host,toggle,geography,elevation,stationElevati
       // Reuse nodes in display order, preserving visibility and tie-breaking.
       const el=host.children[boxes.length] ?? document.createElement('span');
       if (el.className!==type) el.className=type;
-      if (el.textContent!==name) el.textContent=name;
+      writeLabel(el,name,temp);
       if (el.style.fontSize!==size+'px') el.style.fontSize=size+'px';
       const transform='translate('+left+'px, '+top+'px)';
       if (el.style.transform!==transform) el.style.transform=transform;

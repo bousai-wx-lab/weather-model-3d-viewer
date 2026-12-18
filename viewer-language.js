@@ -1,4 +1,4 @@
-import { messages } from './viewer-language-data.js?v=locator-zoom-1';
+import { messages } from './viewer-language-data.js?v=place-temp-1';
 
 const languages = new Map([
   ['ja', ['日本語', '言語']],
@@ -59,6 +59,27 @@ const patterns = Object.entries(messages).filter(([source]) => /\{\d+\}/.test(so
 let language = 'ja';
 export const viewerLocale = () => language;
 export const viewerLanguageChange = 'viewer-language-change';
+
+// Prefer a regional language tag, then the browser's matching regional
+// preference. A bare language falls back to its likely territory (en -> US).
+export function temperatureFormatter() {
+  let locale=new Intl.Locale(language);
+  const requested=new URL(location.href).searchParams.get('lang');
+  for (const tag of [requested,...navigator.languages]) {
+    if (supportedLocale(tag)!==language) continue;
+    try {
+      const candidate=new Intl.Locale(tag.replaceAll('_','-'));
+      if (candidate.region) { locale=candidate;break; }
+    } catch { /* Ignore malformed URL parameters. */ }
+  }
+  // Unicode CLDR unitPreferences: temperature / weather.
+  const fahrenheit=['BS','BZ','KY','PR','PW','US'].includes(locale.maximize().region);
+  if (language==='ja' && !fahrenheit) return c=>Math.round(c)+'℃';
+  const number=new Intl.NumberFormat(locale,{style:'unit',unit:fahrenheit?'fahrenheit':'celsius',
+    unitDisplay:'short',maximumFractionDigits:0});
+  return c=>number.format(Math.round(fahrenheit ? c*1.8+32 : c)||0);
+}
+
 
 export function viewerMessage(source, ...values) {
   const translations = messages[source];
