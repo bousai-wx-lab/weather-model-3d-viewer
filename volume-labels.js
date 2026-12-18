@@ -53,7 +53,7 @@ export function createPlaceTemperatures(toggle,host) {
     return value;
   }
   function caption(label,size) {
-    if (!toggle.checked || !fields || label.placeClass==='country' || label.placeClass==='state') return null;
+    if (!toggle.checked || !fields || (!label.cityLevel && label.type!=='amedas')) return null;
     const cached=cache.get(label);
     if (cached===null || cached?.size===size) return cached;
     const value=sample(label.point);
@@ -61,8 +61,8 @@ export function createPlaceTemperatures(toggle,host) {
     if (Number.isFinite(value)) {
       const text=format(value);
       measure.font='750 '+size+'px '+family;
-      // Include the gap and the outer stroke in both collision tests.
-      item={text,size,color:temperatureColor(value),width:Math.ceil(measure.measureText(text).width)+6};
+      // Reserve the wider line, including the stroke, in both maps.
+      item={text,size,color:temperatureColor(value),width:Math.ceil(measure.measureText(text).width)+2};
     }
     cache.set(label,item);
     return item;
@@ -75,18 +75,22 @@ export function createPlaceTemperatures(toggle,host) {
 }
 
 function writeLabel(element,name,temperature) {
-  if (element.firstChild?.nodeValue!==name) element.textContent=name;
-  let value=element.lastElementChild;
   if (!temperature) {
-    value?.remove();
+    if (element.firstChild?.nodeValue!==name) element.textContent=name;
     return;
   }
-  if (!value) {
-    value=document.createElement('bdi');
-    value.className='place-temperature';
-    value.dir='ltr';
-    element.append(value);
+  let caption=element.firstElementChild;
+  if (!caption) {
+    caption=document.createElement('b');
+    caption.className='place-caption';
+    const degrees=document.createElement('bdi');
+    degrees.className='place-temperature';
+    degrees.dir='ltr';
+    caption.append(name,degrees);
+    element.replaceChildren(caption);
   }
+  if (caption.firstChild.nodeValue!==name) caption.firstChild.nodeValue=name;
+  const value=caption.lastElementChild;
   if (value.textContent!==temperature.text) value.textContent=temperature.text;
   if (value.dataset.color!==temperature.color) {
     value.style.color=temperature.color;
@@ -179,11 +183,15 @@ function tileNames(data,tile) {
       const type=layer==='place' ? 'place' : layer==='park' ? 'park' : layer==='mountain_peak' ? 'peak' :
         interest[props.subclass] || interest[props.class];
       if (!type) continue;
+      // Tile ranks alone also include facilities and neighbourhoods. Use
+      // the source classification, independent of the selected language.
+      const cityLevel=layer==='place' && (props.class==='city' || type==='capital' ||
+        (props.class==='town' && /[市区]$/.test(names.ja || names.local)));
       const rank=layer==='place' ? placeRank[props.class] ?? 7 : type==='peak' ? 7 : 8;
       decodeGeometry(feature.get(4),{moveTo(x,y){
         if (x<0 || y<0 || x>=extent || y>=extent) return;
         result.push(prepareLabel({names,placeClass:props.class,point:[longitude(tile.x+x/extent,tile.count),latitude(tile.y+y/extent,tile.count)],
-          type,rank,order:Number(props.rank)||10}));
+          type,cityLevel,rank,order:Number(props.rank)||10}));
       }},extent,(x,y)=>[x,y]);
     }
   }
@@ -219,7 +227,7 @@ export function createLocatorLabels(host,{temperatures,wrap,x,y,coordinates,allo
     loading=false;
     if (!data) return;
     base=data.cities.map(([ja,lon,lat,,population],order)=>({
-      names:{ja,en:regionalEnglishName(ja)},point:[lon,lat],rank:population>=300000 ? 2 : 3,order
+      names:{ja,en:regionalEnglishName(ja)},point:[lon,lat],cityLevel:true,rank:population>=300000 ? 2 : 3,order
     }));
     render();
   }
@@ -263,10 +271,10 @@ export function createLocatorLabels(host,{temperatures,wrap,x,y,coordinates,allo
         widths.set(id,Math.ceil(measure.measureText(name).width)+2);
       }
       const temp=temperatures.caption(label,size);
-      const span=widths.get(id)+7+(temp?.width||0);
+      const span=Math.max(widths.get(id),temp?.width||0)+7;
       for (const reverse of [false,true]) {
-        const l=reverse ? px+2-span : px-2,r=l+span,t=py-7,b=py+7;
-        if (l<3 || r>width-3 || rectangles.some(([x0,y0,x1,y1])=>l<x1+4 && r>x0-4 && t<y1+2 && b>y0-2)) continue;
+        const l=reverse ? px+2-span : px-2,r=l+span,t=py-7,b=py+(temp ? 21 : 7);
+        if (l<3 || r>width-3 || b>height-2 || rectangles.some(([x0,y0,x1,y1])=>l<x1+4 && r>x0-4 && t<y1+2 && b>y0-2)) continue;
         const el=document.createElement('span');
         el.className='locator-label'+(country ? ' country' : '')+(reverse ? ' reverse' : '');
         el.style.left=l+'px'; el.style.top=t+'px'; el.style.width=span+'px';
@@ -421,7 +429,7 @@ export function createPlaceLabels(host,toggle,geography,elevation,stationElevati
     if (!base.length) geography().then(data=>{
       if (!data || signal.aborted) return;
       base=(data.cities??[]).map(([ja,lon,lat,,population])=>({
-        names:{ja,en:regionalEnglishName(ja)},point:[lon,lat],type:'place',
+        names:{ja,en:regionalEnglishName(ja)},point:[lon,lat],type:'place',cityLevel:true,
         rank:population>=2000000 ? 1 : population>=300000 ? 2 : 3,order:1/Math.max(1,population)}));
       for (const [ja,lon,lat] of data.mountains??[]) {
         const en=ja.startsWith('富士山＜') ? 'Mount Fuji' : regionalEnglishName(ja);
@@ -474,18 +482,33 @@ export function createPlaceLabels(host,toggle,geography,elevation,stationElevati
         }
       }
     }
-    candidates.sort((a,b)=>Number(!!a.fallback)-Number(!!b.fallback) || a.label.rank-b.label.rank || a.label.order-b.label.order || a.depth-b.depth || a.label.name.localeCompare(b.label.name));
+    // Station names take precedence when the station layer is visible.
+    candidates.sort((a,b)=>Number(b.label.type==='amedas')-Number(a.label.type==='amedas') ||
+      Number(!!a.fallback)-Number(!!b.fallback) || a.label.rank-b.label.rank || a.label.order-b.label.order || a.depth-b.depth || a.label.name.localeCompare(b.label.name));
     const boxes=[],seen=new Set();
     const budget=Math.max(5,Math.min(26,Math.round(width*height/38000)));
     for (const c of candidates) {
       const {name,type,size,span:baseSpan}=c.label;
-      if (seen.has(name)) continue;
+      if (type!=='amedas' && seen.has(name)) continue;
+      if (type!=='amedas' && boxes.length>=budget) break;
       const temp=temperatures.caption(c.label,size);
-      const span=baseSpan+(temp?.width||0);
-      const left=Math.round(c.x+(type==='amedas' ? 6 : 0)),top=Math.round(c.y-9),right=left+span;
-      if (right>width-4 || top<4 || top+18>height-4 ||
-          reserved.some(([l,t,r,b])=>left<r+4 && right>l-4 && top<b+4 && top+18>t-4) ||
-          boxes.some(([l,t,r,b])=>left<r+28 && right>l-28 && top<b+15 && top+18>t-15)) continue;
+      const marker=type==='amedas' ? 0 : 7;
+      const span=temp ? Math.max(baseSpan,marker+temp.width) : baseSpan;
+      const h=18*(temp ? 2 : 1);
+      const top=Math.round(c.y-9);
+      let left=Math.round(c.x+(type==='amedas' ? 6 : 0));
+      function fits(x) {
+        const right=x+span;
+        const gap=type==='amedas' ? 4 : 28,vertical=type==='amedas' ? 3 : 15;
+        return x>=4 && right<=width-4 && top>=4 && top+h<=height-4 &&
+          !reserved.some(([l,t,r,b])=>x<r+4 && right>l-4 && top<b+4 && top+h>t-4) &&
+          !boxes.some(([l,t,r,b])=>x<r+gap && right>l-gap && top<b+vertical && top+h>t-vertical);
+      }
+      if (!fits(left)) {
+        if (type!=='amedas') continue;
+        left=Math.round(c.x-6-span);
+        if (!fits(left)) continue;
+      }
       if (!c.visible()) continue;
       // Reuse nodes in display order, preserving visibility and tie-breaking.
       const el=host.children[boxes.length] ?? document.createElement('span');
@@ -495,8 +518,7 @@ export function createPlaceLabels(host,toggle,geography,elevation,stationElevati
       const transform='translate('+left+'px, '+top+'px)';
       if (el.style.transform!==transform) el.style.transform=transform;
       if (!el.parentNode) host.append(el);
-      boxes.push([left,top,right,top+18]);seen.add(name);
-      if (boxes.length===budget) break;
+      boxes.push([left,top,left+span,top+h]);seen.add(name);
     }
     while (host.childElementCount>boxes.length) host.lastElementChild.remove();
   }
