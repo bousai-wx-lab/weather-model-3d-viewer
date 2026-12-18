@@ -219,6 +219,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     return view.wheelHeight ?? fromSlider(get('height').valueAsNumber);
   }
   function setEyeHeight(agl) {
+    view.warpAltitude=null;
     view.wheelHeight=clamp(agl,2,maximumHeight);
   }
   function cameraHeight() {
@@ -232,6 +233,15 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   function focusHeight() {
     const point=[view.lon,view.lat];
     const h=surfaceHeight(point);
+    const fixed=view.warpAltitude;
+    if (fixed) {
+      // Keep the selected sea-level altitude when terrain gets more detail.
+      // Walking the view away or adjusting its height ends the hold.
+      if (point[0]===fixed.point[0] && point[1]===fixed.point[1]) {
+        const ground=h||0, terrain=Math.max(ground,renderedHeight(point)||0);
+        view.wheelHeight=clamp(Math.max(fixed.altitude,terrain+2)-ground,2,maximumHeight);
+      } else view.warpAltitude=null;
+    }
     const agl=eyeHeight();
     // An overview starts above the focus. Keep the remaining distance
     // separate from the eye height as we travel through the focus.
@@ -1045,7 +1055,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     }
     ctx.lineWidth=1.5; ctx.strokeStyle='#d2f1ff91'; ctx.stroke();
     locator.prepend(image);
-    return {x,y};
+    const coordinates=(u,v)=>[lon+(u-.5)*step/kx,lat+(.5-v)*step/KM_LAT];
+    return {x,y,coordinates};
   }
   function syncLocator() {
     const visible=Boolean(view && showLocator.checked && (locatorMap || data));
@@ -1058,6 +1069,88 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (locatorPose!==pose) pin.style.transform=locatorPose=pose;
   }
   showLocator.onchange=syncLocator;
+  const warpEffect=get('locator-warp');
+  const warpDuration=500;
+  let locatorWarp;
+  function cancelLocatorWarp() {
+    if (!locatorWarp) return;
+    cancelAnimationFrame(locatorWarp.frame);
+    locatorWarp.animation.cancel();
+    locatorWarp=null;
+    warpEffect.hidden=true;
+  }
+  function steadyFlightAfterWarp() {
+    clearDestination();
+    bird.turn=bird.climb=bird.x=bird.y=bird.rise=bird.approach=0;
+    bird.heldSlope=0;
+    bird.resumePoint=null;
+    bird.boost=0;
+    bird.launch=-1;
+    bird.launchClimb=null;
+    bird.levelAfterLaunch=false;
+    bird.steerTime=performance.now();
+  }
+  function warpToLocatorPoint(point) {
+    const altitude=cameraPosition(view).altitude;
+    const relocate=()=>{
+      if (!view || !data) return;
+      remember();
+      useCameraPosition();
+      [view.lon,view.lat]=point;
+      const ground=surfaceHeight(point)||0;
+      const floor=landingFloor(point);
+      const flying=bird?.state==='flying';
+      // A view on the surface needs the standard 2 m eye height.
+      // Leave enough clearance for an active flight to keep moving.
+      const minimum=flying ? 12 : 2;
+      setEyeHeight(Math.max(altitude,floor+minimum)-ground);
+      if (!flying) view.warpAltitude={point,altitude};
+      if (bird) {
+        steadyFlightAfterWarp();
+        if (bird.state==='landed' && altitude>floor+2) birdState('ready');
+      }
+      cameraChanged();
+    };
+    cancelLocatorWarp();
+    stopWheel();
+    message('');
+    if (reduceMotion.matches) { relocate(); return; }
+    warpEffect.hidden=false;
+    const animation=warpEffect.animate([
+      {opacity:0,transform:'scale(.92)',offset:0},
+      {opacity:.45,transform:'scale(1.06)',offset:.25},
+      {opacity:1,transform:'scale(1.2)',offset:.5},
+      {opacity:.35,transform:'scale(1.36)',offset:.78},
+      {opacity:0,transform:'scale(1.5)',offset:1},
+    ],{duration:warpDuration,easing:'ease-in-out'});
+    const warp=locatorWarp={animation,frame:0,moved:false};
+    function advance() {
+      if (locatorWarp!==warp) return;
+      const time=animation.currentTime ?? 0;
+      if (!warp.moved && time>=warpDuration/2) {
+        warp.moved=true;
+        relocate();
+      }
+      if (time>=warpDuration || animation.playState==='finished') cancelLocatorWarp();
+      else warp.frame=requestAnimationFrame(advance);
+    }
+    warp.frame=requestAnimationFrame(advance);
+  }
+  locator.onclick=e=>{
+    if (!view || !data || locator.hidden) return;
+    const rect=locator.querySelector('canvas').getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    // A keyboard activation uses the centre of the inset.
+    const u=e.detail ? clamp((e.clientX-rect.left)/rect.width,0,1) : .5;
+    const v=e.detail ? clamp((e.clientY-rect.top)/rect.height,0,1) : .5;
+    if (!locatorMap) return;
+    const point=locatorMap.coordinates(u,v);
+    if (!inForecast(...point)) {
+      message('MSMの予報範囲内を選んでください。');
+      return;
+    }
+    warpToLocatorPoint(point);
+  };
   const flightAltitude=get('flight-altitude'), flightSpeed=get('flight-speed');
   function readout() {
     const point=[view.lon,view.lat];
@@ -1101,7 +1194,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   function refocusTerrain() {
     // A change of DEM or mesh should not move the aircraft vertically.
     // Preserve the flight altitude, subject to the new ground clearance.
-    if (bird && (bird.state==='flying' || (scene?.detailed && bird.state!=='landed')) && Number.isFinite(view.focusHeight)) {
+    if (!view.warpAltitude && bird && (bird.state==='flying' || (scene?.detailed && bird.state!=='landed')) && Number.isFinite(view.focusHeight)) {
       const ground=surfaceHeight([view.lon,view.lat]) || 0;
       setEyeHeight(Math.max(2,view.focusHeight-ground));
     }
@@ -2614,7 +2707,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const dt=bird.last ? clamp((now-bird.last)/1000,0,.12) : 0;
     bird.last=now;
     const model=flightModels[avatar.value];
-    if (bird.state==='flying' && dt) {
+    if (bird.state==='flying' && dt && !locatorWarp) {
       if (scene?.detailed && !reduceMotion.matches) view.waterTime=(view.waterTime || 0)+dt;
       let move=dt;
       if (bird.launch>=0) {
@@ -3195,6 +3288,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     }
   }
   function clear() {
+    cancelLocatorWarp();
     stopWheel();
     clearTimeout(motionTimer);
     lastPose=lastLook=null; fastMotion=false;
