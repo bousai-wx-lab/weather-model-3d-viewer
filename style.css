@@ -1705,7 +1705,24 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
   position: absolute; top: 30px; right: 14px; width: min(180px,24%,28dvh);
   aspect-ratio: 1; container-type: inline-size; border: 1px solid #96c8d5a6; border-radius: 7px;
   background: #1f4256; box-shadow: 0 2px 12px #0009, 0 0 0 3px #0b1925a8;
-  padding: 0; margin: 0; cursor: crosshair; touch-action: manipulation; user-select: none;
+  padding: 0; margin: 0; cursor: crosshair; touch-action: none; user-select: none; -webkit-touch-callout: none; overflow: hidden;
+}
+#volume-locator:not([data-zoom="1"]):active { cursor: grabbing; }
+#volume-locator-reset {
+  position: absolute; right: 14px; width: 30px; height: 30px; padding: 0;
+  display: grid; place-items: center; color: #efffff; border: 1px solid #96c8d5a6;
+  background: #102431eb; border-radius: 6px; font-size: 0; touch-action: manipulation;
+}
+#volume-locator-reset::before {
+  content: ""; width: 16px; height: 16px;
+  border: 2px solid currentColor; box-sizing: border-box;
+  mask: linear-gradient(90deg,#000 36%,transparent 36% 64%,#000 64%),
+    linear-gradient(#000 36%,transparent 36% 64%,#000 64%);
+  mask-composite: intersect;
+}
+#volume-locator-reset:hover { color: var(--accent); border-color: currentColor; }
+@media (pointer: coarse) {
+  #volume-locator-reset { width: 40px; height: 40px; }
 }
 #volume-locator canvas { display: block; width: 100%; height: 100%; border-radius: inherit; }
 #volume-locator i { position: absolute; inset: 0; transform-origin: 0 0; pointer-events: none; }
@@ -1722,6 +1739,7 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
   filter: drop-shadow(0 0 1px black);
 }
 @media (max-width: 1199px), (max-height: 520px) {
+  #volume-locator-reset { right: 10px; }
   #volume-locator { right: 10px; width: min(154px,28%,28dvh); }
   #volume-dialog #volume-locator:not([hidden]) ~ .volume-site {
     max-width: calc(72% - 24px); grid-template-columns: minmax(0,auto) auto;

@@ -2,7 +2,7 @@ import { Protobuf, decodeGeometry, latitude, longitude, visibleTiles } from './b
 import { clamp, earthRadius } from './volume-data.js?v=lean-ft3-1';
 import { fetchTile, visitTiles } from './volume-ground.js?v=msm-city-1';
 import { regionalEnglishName } from './place-search.js?v=map-labels-1';
-import { viewerLanguageChange, viewerLocale } from './viewer-language.js?v=map-labels-1';
+import { viewerLanguageChange, viewerLocale } from './viewer-language.js?v=locator-zoom-1';
 
 const decoder=new TextDecoder();
 const nameField=/^name[:_](ja|en|es|pt|fr|de|zh|zh-Hans|zh-Hant|ko|id|hi|ar|ru|tr|vi|latin|nonlatin|ja-Latn|ko-Latn|int)$/;
@@ -160,7 +160,7 @@ export function createPlaceLabels(host,toggle,geography,elevation,stationElevati
   const measure=labelMetrics(host);
   document.addEventListener(viewerLanguageChange,updated);
   // Reserve the readouts and locator without forcing layout on each flight frame.
-  const overlays=host.parentElement.querySelectorAll('.volume-site, #volume-locator, #volume-scale, .volume-credit');
+  const overlays=host.parentElement.querySelectorAll('.volume-site, #volume-locator, #volume-locator-reset, #volume-scale, .volume-credit');
   let reserved=[];
   const resize=new ResizeObserver(()=>{
     const origin=host.getBoundingClientRect();

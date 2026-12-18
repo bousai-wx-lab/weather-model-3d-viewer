@@ -1,4 +1,4 @@
-import { messages } from './viewer-language-data.js?v=map-labels-1';
+import { messages } from './viewer-language-data.js?v=locator-zoom-1';
 
 const languages = new Map([
   ['ja', ['日本語', '言語']],

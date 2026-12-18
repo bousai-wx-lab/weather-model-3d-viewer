@@ -8,8 +8,8 @@ import { flightModels } from './volume-flight-models.js?v=flight-model-visibilit
 import { oceanGrid } from './volume-cloud-patterns.js?v=reuse-1';
 import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=cloud-flight-1';
 import { canvasGraphics } from './volume-canvas.js?v=cloud-flight-1';
-import { createPlaceLabels } from './volume-labels.js?v=map-labels-1';
-import { viewerLanguageChange, viewerLocale, viewerMessage } from './viewer-language.js?v=map-labels-1';
+import { createPlaceLabels } from './volume-labels.js?v=locator-zoom-1';
+import { viewerLanguageChange, viewerLocale, viewerMessage } from './viewer-language.js?v=locator-zoom-1';
 import { groundLineOpacity,createGroundLineOverlay,createGroundImagery,groundMap,loadElevation,pressureOverlay,createSeaMask } from './volume-ground.js?v=msm-city-1';
 import { camera } from './volume-ground-cpu.js?v=reuse-1';
 import { createVolumeCoast } from './volume-coast.js?v=reuse-1';
@@ -59,6 +59,130 @@ function carryFlightMap(ctx,map,previous,photo) {
   }
   // A wider layer may supply missing parts of an otherwise full rectangle.
   for (let i=patches.length-1;i>=0;i--) ctx.drawImage(...patches[i]);
+}
+
+// Map coordinates are fractions of the full, north-up overview. Rendering,
+// the camera pin and the inverse transform for a warp share this viewport.
+function bindLocator(locator,reset,{wrap=false,paint,select}) {
+  const canvas=locator.querySelector('canvas'),pin=locator.querySelector('i');
+  const pointers=new Map();
+  let left=0,top=0,zoom=1,gesture,dragged=false,frame=0;
+  let east,north,bearing,pose;
+  const local=(x,y)=>[left+x/zoom,top+y/zoom];
+
+  function positionPin() {
+    if (east===undefined) return;
+    let x=east-left;
+    if (wrap && x<0) x++;
+    const u=x*zoom,v=(north-top)*zoom;
+    const visible=u>=0 && u<=1 && v>=0 && v<=1;
+    if (pin.hidden===visible) pin.hidden=!visible;
+    if (!visible) return;
+    const next='translate('+(100*u).toFixed(3)+'%,'+(100*v).toFixed(3)+'%) rotate('+bearing.toFixed(4)+'rad)';
+    if (pose!==next) pin.style.transform=pose=next;
+  }
+  function draw() {
+    frame=0;
+    paint(left,top,zoom);
+    positionPin();
+  }
+  function change(scale,x,y) {
+    const next=clamp(scale,1,16),limit=1-1/next;
+    const a=wrap && next>1 ? x-Math.floor(x) : clamp(x,0,limit),b=clamp(y,0,limit);
+    if (next===zoom && a===left && b===top) return;
+    zoom=next; left=a; top=b;
+    locator.dataset.zoom=String(zoom);
+    reset.hidden=zoom===1 || locator.hidden;
+    if (!frame) frame=requestAnimationFrame(draw);
+  }
+  function around(scale,u,v) {
+    const [x,y]=local(u,v),next=clamp(scale,1,16);
+    change(next,x-u/next,y-v/next);
+  }
+  function pointer(e) {
+    const box=canvas.getBoundingClientRect();
+    return [(e.clientX-box.left)/box.width,(e.clientY-box.top)/box.height];
+  }
+  locator.addEventListener('wheel',e=>{
+    e.preventDefault();
+    e.stopPropagation();
+    if (pointers.size || !e.deltaY) return;
+    const delta=e.deltaY*(e.deltaMode===1 ? 16 : e.deltaMode===2 ? 120 : 1);
+    around(zoom*2**clamp(-delta/(e.ctrlKey ? 50 : 220),-1,1),...pointer(e));
+  },{passive:false});
+
+  // Re-anchor whenever a finger is added or lifted. A pinch or a drag
+  // cannot turn into a warp when the last pointer is released.
+  function centre() {
+    const [a,b=a]=pointers.values();
+    return [(a.clientX+b.clientX)/2,(a.clientY+b.clientY)/2,
+      Math.max(8,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY))];
+  }
+  function anchor() {
+    if (!pointers.size) { gesture=null; return; }
+    const [x,y,span]=centre(),box=canvas.getBoundingClientRect();
+    const [u,v]=local((x-box.left)/box.width,(y-box.top)/box.height);
+    gesture={x,y,span,box,u,v,zoom};
+  }
+  function move(e) {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId,e);
+    const [x,y,span]=centre(),g=gesture;
+    if (!dragged && Math.hypot(x-g.x,y-g.y)<(e.pointerType==='touch' ? 6 : 3)) return;
+    dragged=true;
+    const scale=clamp(g.zoom*span/g.span,1,16);
+    change(scale,g.u-(x-g.box.left)/g.box.width/scale,g.v-(y-g.box.top)/g.box.height/scale);
+  }
+  locator.onpointerdown=e=>{
+    if (e.button!==0) return;
+    dragged=pointers.size>0;
+    pointers.set(e.pointerId,e);
+    locator.setPointerCapture(e.pointerId);
+    anchor();
+  };
+  locator.onpointermove=move;
+  locator.onpointerup=locator.onpointercancel=locator.onlostpointercapture=e=>{
+    if (!pointers.has(e.pointerId)) return;
+    if (e.type==='pointerup') move(e);
+    else dragged=true;
+    pointers.delete(e.pointerId);
+    anchor();
+  };
+  locator.onclick=e=>{
+    if (locator.hidden || (e.detail && (dragged || pointers.size))) return;
+    const [u,v]=e.detail ? pointer(e) : [.5,.5];
+    if (u>=0 && u<=1 && v>=0 && v<=1) select(...local(u,v));
+  };
+  locator.onkeydown=e=>{
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key==='+' || e.key==='=') around(zoom*2,.5,.5);
+    else if (e.key==='-') around(zoom/2,.5,.5);
+    else if (e.key==='0') change(1,0,0);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  reset.onclick=()=>{
+    change(1,0,0);
+    locator.focus({preventScroll:true});
+  };
+  // Keep the reset target outside the map so it cannot intercept a tap.
+  new ResizeObserver(()=>{
+    if (!locator.hidden) reset.style.top=(locator.offsetTop+locator.offsetHeight+6)+'px';
+  }).observe(locator);
+  locator.dataset.zoom='1';
+  draw();
+  return (x,y,yaw)=>{
+    // While travelling, move the inset by a page when the pin crosses
+    // its edge. Do not undo a deliberate pan to a distant location.
+    if (zoom>1 && !frame && !pointers.size && !pin.hidden && east!==undefined && (east!==x || north!==y)) {
+      const dx=wrap && x<left ? x+1-left : x-left;
+      if (dx<0 || dx>1/zoom || y<top || y>top+1/zoom) change(zoom,x-.5/zoom,y-.5/zoom);
+    }
+    east=x; north=y; bearing=-yaw;
+    if (reset.hidden!==(zoom===1)) reset.hidden=zoom===1;
+    if (!frame) positionPin();
+  };
 }
 
 export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt, geographicNames, loadStations) {
@@ -1051,39 +1175,64 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     }
     label.hidden=true;
   }
-  // Fit the MSM grid with room for the marker at all four edges. Use
-  // the same north-up projection as the existing coast image.
-  const locator=get('locator'),pin=locator.querySelector('i'),showLocator=get('show-locator');
-  let locatorMap,locatorPose;
+  // Retain the MSM projection and draw the vector boundaries at the
+  // requested scale, independently of the main camera and its altitude.
+  const locator=get('locator'),resetLocator=get('locator-reset'),showLocator=get('show-locator');
+  let locatorMap;
   function makeLocatorMap() {
     const [west,south,dx,dy,nx,ny]=data.surfaceGrid;
     const width=dx*(nx-1),height=dy*(ny-1);
     const lon=west+width/2,lat=south+height/2,kx=kmLongitude(lat);
     const step=Math.max(width*kx,height*KM_LAT)*1.25;
     const x=east=>.5+(east-lon)*kx/step,y=north=>.5-(north-lat)*KM_LAT/step;
-    const image=baseImage({lon,lat,kx,step,nx:2,ny:2},context.geometry,448,240);
-    const ctx=image.getContext('2d');
-    ctx.beginPath();
-    for (const line of context.geometry.prefectures ?? []) {
-      line.forEach(([east,north],i)=>{
-        const px=x(east)*image.width,py=y(north)*image.height;
-        if (i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
-      });
-    }
-    ctx.lineWidth=1.5; ctx.strokeStyle='#d2f1ff91'; ctx.stroke();
+    const image=document.createElement('canvas'),size=448;
+    image.width=image.height=size;
+    image.setAttribute('aria-hidden','true');
     locator.prepend(image);
-    const coordinates=(u,v)=>[lon+(u-.5)*step/kx,lat+(.5-v)*step/KM_LAT];
-    return {x,y,coordinates};
+    const ctx=image.getContext('2d');
+    function pathFor(lines,closed) {
+      const path=new Path2D();
+      for (const line of lines) {
+        line.forEach(([east,north],i)=>{
+          const px=x(east)*size,py=y(north)*size;
+          if (i===0) path.moveTo(px,py); else path.lineTo(px,py);
+        });
+        if (closed) path.closePath();
+      }
+      return path;
+    }
+    const coast=pathFor(context.geometry.coast,true);
+    const borders=pathFor(context.geometry.prefectures ?? [],false);
+    const position=bindLocator(locator,resetLocator,{
+      paint(left,top,zoom) {
+        ctx.fillStyle='#1f4256';
+        ctx.fillRect(0,0,size,size);
+        ctx.save();
+        ctx.scale(zoom,zoom);
+        ctx.translate(-left*size,-top*size);
+        ctx.fillStyle='#485f53'; ctx.fill(coast);
+        ctx.lineWidth=1.45*size/240/zoom; ctx.strokeStyle='#b3cec2'; ctx.stroke(coast);
+        ctx.lineWidth=1.5/zoom; ctx.strokeStyle='#d2f1ff91'; ctx.stroke(borders);
+        ctx.restore();
+      },
+      select(u,v) {
+        if (!view || !data) return;
+        const point=[lon+(u-.5)*step/kx,lat+(.5-v)*step/KM_LAT];
+        if (!inForecast(...point)) {
+          message('MSMの予報範囲内を選んでください。');
+          return;
+        }
+        warpToLocatorPoint(point);
+      }
+    });
+    return ()=>position(x(view.lon),y(view.lat),view.yaw);
   }
   function syncLocator() {
     const visible=Boolean(view && showLocator.checked && (locatorMap || data));
     if (locator.hidden!==!visible) locator.hidden=!visible;
-    if (!visible) return;
-    // All MSM forecast times share one grid. Reuse the map and move its pin.
+    if (!visible) { resetLocator.hidden=true; return; }
     locatorMap??=makeLocatorMap();
-    const {x,y}=locatorMap;
-    const pose='translate('+(100*x(view.lon)).toFixed(3)+'%,'+(100*y(view.lat)).toFixed(3)+'%) rotate('+(-view.yaw).toFixed(4)+'rad)';
-    if (locatorPose!==pose) pin.style.transform=locatorPose=pose;
+    locatorMap();
   }
   showLocator.onchange=syncLocator;
   const warpEffect=get('locator-warp');
@@ -1153,21 +1302,6 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     }
     warp.frame=requestAnimationFrame(advance);
   }
-  locator.onclick=e=>{
-    if (!view || !data || locator.hidden) return;
-    const rect=locator.querySelector('canvas').getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    // A keyboard activation uses the centre of the inset.
-    const u=e.detail ? clamp((e.clientX-rect.left)/rect.width,0,1) : .5;
-    const v=e.detail ? clamp((e.clientY-rect.top)/rect.height,0,1) : .5;
-    if (!locatorMap) return;
-    const point=locatorMap.coordinates(u,v);
-    if (!inForecast(...point)) {
-      message('MSMの予報範囲内を選んでください。');
-      return;
-    }
-    warpToLocatorPoint(point);
-  };
   const flightAltitude=get('flight-altitude'), flightSpeed=get('flight-speed');
   function readout() {
     const point=[view.lon,view.lat];

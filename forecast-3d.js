@@ -1,4 +1,4 @@
-import { createVolumeViewer } from './volume-viewer.js?v=map-labels-1';
+import { createVolumeViewer } from './volume-viewer.js?v=locator-zoom-1';
 import { msmFT3Catalog, loadMSMFT3, msmFT3Phase, msmFT3Clouds } from './archive.js?v=reuse-1';
 import { municipalityAt, loadAmedasStations } from './geography.js?v=map-labels-1';
 
