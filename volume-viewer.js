@@ -1,7 +1,7 @@
 import { coordinateLabel, surfaceCourse, surfaceOffset, wrapLongitude } from './global-coordinates.js?v=msm-city-1';
 import { bindPlaceSearch } from './place-search.js?v=map-labels-1';
-import { acceleration, fromSlider, globeTurn, heightText, levelStep, lookLimit, maximumHeight,
-  reliefAt, spaceBlend, toSlider, travelLimit } from './globe-navigation.js?v=msm-city-1';
+import { acceleration, fromSlider, globeTurn, heightText, levelStep, mapStep, lookLimit, maximumHeight,
+  reliefAt, spaceBlend, toSlider, travelLimit } from './globe-navigation.js?v=terrain-drag-1';
 import { createCityScene } from './urban-scene.js?v=msm-buildings-2';
 import { flightRenderer } from './volume-flight-render.js?v=flight-mobile-1';
 import { flightModels } from './volume-flight-models.js?v=flight-model-visibility-1';
@@ -1365,7 +1365,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     focusHeight();
     // A finer terrain tile may change either end of the sightline while
     // the finger is still resting on the map.
-    if (grab?.ray) dragPhoneGround(grab.ray);
+    if (grab?.ray) dragSurface(grab.ray,0,0);
   }
   // Capture only the samplers needed during the synchronous mesh build.
   // Newly exposed ground starts at the previous wider ring's visible height.
@@ -1865,30 +1865,21 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   function startGrab(e,x,y) {
     const id=e.pointerId;
     if (cameraHeight()>=200000) return {id,globe:true,point:groundPoint(x,y,()=>0)};
-    if (phone.matches && e.pointerType==='touch') {
-      // Keep the familiar overhead pan, also used when there is no surface
-      // under the finger. For oblique views pick the first visible hillside
-      // or sea surface once, before the camera starts moving.
-      const height=eyeHeight();
-      const tilt=Math.max(.5,Math.abs(Math.sin(view.pitch)));
-      const depth=view.distance+height*view.exaggeration/(1000*tilt);
-      const minimum=view.mode==='eye' ? Math.max(.005,levelStep(height)*2) : view.radius;
-      const span=clamp(2*depth/view.lens,minimum,8*view.radius);
-      const point=view.mode==='eye' && view.pitch<Math.PI/2
-        ? flightPoint(flightRay(x,y)) : null;
-      return {id,point,phoneScale:1.5*span/Math.max(1,canvas.clientHeight)};
-    }
-    const point=groundPoint(x,y,renderedHeight);
-    const height=point ? renderedHeight(point) : NaN;
-    return {id,point:Number.isFinite(height) ? point : null,height};
+    // Use the first visible ridge or water surface for every pointer type.
+    const point=view.mode==='eye' && view.pitch<Math.PI/2
+      ? flightPoint(flightRay(x,y)) : groundPoint(x,y,renderedHeight);
+    const height=eyeHeight();
+    const depth=view.distance+height*view.exaggeration/1000;
+    const tilt=Math.max(.35,Math.abs(Math.sin(view.pitch)));
+    const span=Math.max(2*mapStep(height),2*depth/(view.lens*tilt));
+    return {id,point,phone:phone.matches && e.pointerType==='touch',
+      scale:span/Math.max(1,canvas.clientHeight),depth};
   }
   function flightScale() {
-    // Sky drags have no ground anchor. Keep them usable at low altitude
-    // without multiplying their speed by vertical relief.
     const h=eyeHeight();
     return Math.max(.005,2.8*levelStep(h))/Math.max(1,canvas.clientHeight);
   }
-  function dragPhoneGround({h,v}) {
+  function trackGround({h,v}) {
     const [lon,lat]=grab.point;
     const height=renderedHeight(grab.point);
     if (!Number.isFinite(height)) return false;
@@ -1925,29 +1916,32 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     focusHeight();
     return Number.isFinite(bestError);
   }
-  function dragGround(x,y,dx,dy) {
-    const elevation=()=>grab.height;
-    const before=[view.lon,view.lat];
-    // Close to the horizon a small drag can move the ray intersection
-    // by tens of kilometres. Let the camera-relative drag take over there.
-    const groundScale=eyeHeight()*view.exaggeration/1000/view.lens/Math.max(1,canvas.clientHeight);
-    const limit=6*Math.max(Math.hypot(...dragOffset(dx,dy)),groundScale*Math.hypot(dx,dy));
-    // Reproject after moving the camera's local frame to retain the grab point.
-    for (let pass=0;pass<3;pass++) {
-      const point=groundPoint(x,y,elevation);
-      const lon=point && view.lon+grab.point[0]-point[0];
-      const lat=point && view.lat+grab.point[1]-point[1];
-      if (!point || Math.hypot((lon-before[0])*kmLongitude(before[1]),(lat-before[1])*KM_LAT)>limit) {
-        [view.lon,view.lat]=before;
-        focusHeight();
-        return false;
-      }
-      view.lon=lon;
-      view.lat=lat;
-      keepViewInBounds();
-      focusHeight();
+  function dragSurface(ray,dx,dy) {
+    const {lon,lat}=view;
+    const {scale,depth}=grab;
+    let follow=0;
+    if (grab.point && trackGround(ray)) {
+      // A ray near the tangent can move many kilometres per pixel. Permit
+      // normal perspective motion (including a distant town) in full, then
+      // blend continuously into a sky pan as the intersection runs away.
+      const east=wrapLongitude(view.lon-lon)*kmLongitude(lat);
+      const north=(view.lat-lat)*KM_LAT;
+      const angle=2*Math.max(1,Math.hypot(dx,dy))/(view.lens*canvas.clientHeight);
+      const horizon=Math.sqrt(depth*(2*earthRadius+depth));
+      const limit=angle*Math.min(144*depth,3*horizon);
+      const excess=Math.max(0,Math.hypot(east,north)/limit-1);
+      if (!excess) { grab.ray=ray; return; }
+      follow=1/(1+excess*excess);
+      view.lon=lon+wrapLongitude(view.lon-lon)*follow;
+      view.lat=lat+(view.lat-lat)*follow;
     }
-    return true;
+    grab.ray=null;
+    move(-dx*scale*(1-follow),dy*scale*(1-follow),true);
+    keepViewInBounds();
+    focusHeight();
+    // Rebase a limited drag so reversing it never pays off a large backlog.
+    // Never turn a drag that started in the sky into a terrain grab.
+    if (grab.point) grab.point=groundIntersection(view,ray.h,ray.v,renderedHeight);
   }
   // Bound queued travel without dropping consecutive wheel detents.
   const wheelBurst=5;
@@ -3159,7 +3153,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (!dx && !dy) return;
     if (grab?.tap) {
       // Finger jitter should not pan the map between the two taps.
-      if (Math.hypot(x-grab.tap.x,y-grab.tap.y)<=(grab.phoneScale ? 5 : 10)) return;
+      if (Math.hypot(x-grab.tap.x,y-grab.tap.y)<=(grab.phone ? 5 : 10)) return;
       grab.tap=lastMapTap=null;
     }
     pointers.set(e.pointerId,[x,y]);
@@ -3195,19 +3189,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
           const scale=Math.min(span,earthRadius*4)/Math.max(1,canvas.clientHeight);
           move(-dx*scale,dy*scale,true);
         }
-      } else if (grab.phoneScale) {
-        if (grab.point) grab.ray=screenRay(x,y);
-        if (!grab.point || !dragPhoneGround(grab.ray)) {
-          grab.ray=null;
-          grab.point=null;
-          move(-dx*grab.phoneScale,dy*grab.phoneScale,true);
-        }
-      } else if (!grab.point || !dragGround(x,y,dx,dy)) {
-        // A ray that crosses the horizon loses its ground anchor. Keep the
-        // same gesture moving using the camera-relative drag until release.
-        grab.point=null;
-        pan(dx,dy);
-      }
+      } else dragSurface(screenRay(x,y),dx,dy);
     }
     cameraChanged();
   };

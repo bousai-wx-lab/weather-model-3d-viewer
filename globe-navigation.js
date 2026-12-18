@@ -34,11 +34,30 @@ export function lookLimit(height,scale,radius) {
   const cone=Math.asin(radius/(radius+height*scale/1000));
   return -Math.PI/2+spaceBlend(height)*(Math.PI-.86*cone);
 }
+// Camera clearance in metres and kilometres per notch on a level course.
+// Retain fine control at ground level and blend back into the space scale.
+const travelSteps=[[10,levelStep(10)],[100,.8],[500,2],[1000,3],[5000,8],
+  [10000,15],[30000,25],[100000,levelStep(100000)]];
+export function mapStep(height) {
+  if (height<=10 || height>=100000) return levelStep(height);
+  for (let i=1;i<travelSteps.length;i++) {
+    const [end,to]=travelSteps[i];
+    if (height<=end) {
+      const [start,from]=travelSteps[i-1];
+      return from+(to-from)*(height-start)/(end-start);
+    }
+  }
+  return levelStep(height);
+}
 export function travelLimit(height,ticks,pitch,scale) {
   const h=Math.cos(pitch),v=Math.sin(pitch)/scale;
   const count=Math.abs(ticks);
   const fraction=-Math.expm1(Math.log(.8)*count);
-  let km=levelStep(height)*count/Math.hypot(h,v);
+  // Restore oblique travel without accelerating a vertical climb or dive.
+  const tilt=bound((h-.25)/.5,0,1);
+  const base=levelStep(height);
+  const step=base+(mapStep(height)-base)*tilt*tilt*(3-2*tilt);
+  let km=step*count/Math.hypot(h,v);
   if (v*ticks<0) km=Math.min(km,height*Math.expm1(-Math.log(.8)*count)/(1000*Math.abs(v)));
   else if (h<1e-8) km=height*fraction/(1000*Math.abs(v));
   return {km,fraction};
