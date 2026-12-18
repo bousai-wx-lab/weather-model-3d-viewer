@@ -1697,7 +1697,7 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
   filter: drop-shadow(0 0 1px black);
 }
 @media (max-width: 1199px), (max-height: 520px) {
-  #volume-locator { top: 12px; right: 10px; width: min(154px,28%,28dvh); }
+  #volume-locator { right: 10px; width: min(154px,28%,28dvh); }
   #volume-dialog #volume-locator:not([hidden]) ~ .volume-site {
     max-width: calc(72% - 24px); grid-template-columns: minmax(0,auto) auto;
   }
@@ -1705,8 +1705,11 @@ dialog p { margin: 10px 0 0; color: #ccd5de; line-height: 1.7; font-size: 13px; 
   #volume-locator:not([hidden]) ~ .volume-site #volume-lock { flex-wrap: wrap; gap: 2px 6px; }
 }
 @media (max-width: 720px) {
-  #volume-locator { top: 9px; width: min(132px,32%,28dvh); }
+  #volume-locator { width: min(132px,32%,28dvh); }
   #volume-dialog #volume-locator:not([hidden]) ~ .volume-site {
-    max-width: calc(68% - 20px); grid-template-columns: minmax(0,1fr);
+    max-width: calc(68% - 28px); grid-template-columns: minmax(0,1fr);
   }
+}
+@media (max-width: 650px) {
+  #volume-locator { top: 9px; }
 }

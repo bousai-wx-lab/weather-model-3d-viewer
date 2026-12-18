@@ -1027,7 +1027,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   // Fit the MSM grid with room for the marker at all four edges. Use
   // the same north-up projection as the existing coast image.
   const locator=get('locator'),pin=locator.querySelector('i'),showLocator=get('show-locator');
-  let locatorMap;
+  let locatorMap,locatorPose;
   function makeLocatorMap() {
     const [west,south,dx,dy,nx,ny]=data.surfaceGrid;
     const width=dx*(nx-1),height=dy*(ny-1);
@@ -1047,18 +1047,15 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     locator.prepend(image);
     return {x,y};
   }
-  function locateFlight() {
-    if (locator.hidden) return;
+  function syncLocator() {
+    const visible=Boolean(view && showLocator.checked && (locatorMap || data));
+    if (locator.hidden!==!visible) locator.hidden=!visible;
+    if (!visible) return;
+    // All MSM forecast times share one grid. Reuse the map and move its pin.
+    locatorMap??=makeLocatorMap();
     const {x,y}=locatorMap;
     const pose='translate('+(100*x(view.lon)).toFixed(3)+'%,'+(100*y(view.lat)).toFixed(3)+'%) rotate('+(-view.yaw).toFixed(4)+'rad)';
-    if (bird.locator!==pose) pin.style.transform=bird.locator=pose;
-  }
-  function syncLocator() {
-    locator.hidden=!bird || !showLocator.checked;
-    if (locator.hidden) return;
-    // All MSM forecast times share one grid. Only move the pin in flight.
-    locatorMap??=makeLocatorMap();
-    locateFlight();
+    if (locatorPose!==pose) pin.style.transform=locatorPose=pose;
   }
   showLocator.onchange=syncLocator;
   const flightAltitude=get('flight-altitude'), flightSpeed=get('flight-speed');
@@ -1067,8 +1064,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     readPosition(point);
     const agl=eyeHeight();
     const ground=surfaceHeight(point), z=ground+agl;
+    syncLocator();
     if (bird) {
-      locateFlight();
       const altitude=Number.isFinite(z) ? format(z)+'m' : '—';
       const landed=bird.state==='landed';
       flightAltitude.firstElementChild.textContent=landed ? '着地　標高'+format(ground)+'m' :
@@ -3215,6 +3212,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     for (const {overlay} of groundLines) overlay.hide();
     if (graphics?.software) graphics=null;
     view=null;
+    syncLocator();
     get('init').removeAttribute('datetime');
     get('init').textContent='';
     get('ft').textContent='';
