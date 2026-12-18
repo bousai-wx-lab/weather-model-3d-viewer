@@ -140,7 +140,6 @@ function translateTree(root) {
 const selector = document.querySelector('.viewer-language-select');
 if (selector) {
   const section = selector.closest('.viewer-language');
-  const label = section?.querySelector('.viewer-language-label');
   const options = [...languages].map(([locale, [name]]) => {
     const option = new Option(name, locale);
     option.lang = locale;
@@ -161,9 +160,8 @@ if (selector) {
     language = locale;
     selector.value = locale;
     const [name, labelText] = languages.get(locale);
-    selector.setAttribute('aria-label', labelText);
-    selector.title = `${labelText} · ${name}`;
-    if (label) label.textContent = labelText;
+    selector.setAttribute('aria-label', locale === 'en' ? 'Language' : `Language · ${labelText}`);
+    selector.title = `Language · ${name}`;
     document.documentElement.lang = locale;
     // Keep the geographical controls and map orientation in place when labels are RTL.
     if (section) section.dir = 'ltr';
