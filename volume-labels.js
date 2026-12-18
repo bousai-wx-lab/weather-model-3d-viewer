@@ -1,8 +1,11 @@
 import { Protobuf, decodeGeometry, latitude, longitude, visibleTiles } from './basemap.js?v=volume-ground-2';
 import { clamp, earthRadius } from './volume-data.js?v=lean-ft3-1';
 import { fetchTile, visitTiles } from './volume-ground.js?v=msm-city-1';
+import { regionalEnglishName } from './place-search.js?v=map-labels-1';
+import { viewerLanguageChange, viewerLocale } from './viewer-language.js?v=map-labels-1';
 
 const decoder=new TextDecoder();
+const nameField=/^name[:_](ja|en|es|pt|fr|de|zh|zh-Hans|zh-Hant|ko|id|hi|ar|ru|tr|vi|latin|nonlatin|ja-Latn|ko-Latn|int)$/;
 const cache=new Map();
 const placeRank={country:0,state:1,city:2,town:3,village:4,suburb:5,quarter:6,neighbourhood:7,hamlet:7};
 const interest={park:'park',garden:'park',national_park:'park',hospital:'medical',clinic:'medical',
@@ -10,12 +13,47 @@ const interest={park:'park',garden:'park',national_park:'park',hospital:'medical
 const radians=Math.PI/180;
 const limits=[Infinity,35,10,2,.65,.25,.12,.065,.018];
 
+// The tile provider can repeat the local script in name_en and name_int.
+const bayNames=new Map([
+  ['品川ふ頭','Shinagawa Wharf'],
+  ['東京港10号その2埋立地','Tokyo Port Reclaimed Land No. 10-2'],
+  ['大井ふ頭その1・その2埋立地','Oi Wharf Reclaimed Land Nos. 1 and 2'],
+]);
+function localName(names,lang) {
+  const native=names.ja || names.nonlatin || names.local;
+  const usable=value=>typeof value==='string' && value.trim() && value.length<=42;
+  const local=names[lang] || (lang==='ja' && native) || (lang.startsWith('zh-') && names.zh);
+  if (lang!=='en' && usable(local)) return local.trim();
+  const english=[names.en,names['ja-Latn'],names['ko-Latn'],names.latin,names.int,names.local]
+    .find(value=>usable(value) && /\p{Script=Latin}/u.test(value) && !/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/u.test(value));
+  if (english) return english.trim();
+  const alias=bayNames.get(native) || (native && regionalEnglishName(native));
+  return alias || (lang!=='en' && usable(native) ? native.trim() : undefined);
+}
+
 function prepareLabel(label) {
   const latitude=label.point[1]*radians;
   label.cosLat=Math.cos(latitude);
   label.size=label.rank<=2 ? 15 : label.rank<=5 ? 13 : 12;
-  label.span=7+Array.from(label.name).reduce((n,ch)=>n+label.size*(ch.charCodeAt(0)<256 ? .62 : 1),0);
   return label;
+}
+
+// Cache measurements with each feature. Switching languages does not
+// download tiles or move the viewpoint, including during flight.
+function labelMetrics(host) {
+  const ctx=document.createElement('canvas').getContext('2d');
+  const family=getComputedStyle(host).fontFamily;
+  return (label,lang)=>{
+    if (label.lang!==lang) {
+      label.lang=lang;
+      label.name=localName(label.names,lang);
+      if (label.name) {
+        ctx.font='650 '+label.size+'px '+family;
+        label.span=Math.ceil(ctx.measureText(label.name).width)+(label.type==='amedas' ? 0 : 7);
+      }
+    }
+    return label.name;
+  };
 }
 
 const tileHost='https://tiles.openfreemap.org';
@@ -54,20 +92,22 @@ function tileNames(data,tile) {
       if (id!==2) continue;
       const feature=new Map(new Protobuf(raw).fields());
       if (feature.get(3)!==1 || !feature.has(2) || !feature.has(4)) continue;
-      const tags=new Protobuf(feature.get(2)),props={};
+      const tags=new Protobuf(feature.get(2)),props={},names=Object.create(null);
       while (tags.position<tags.bytes.length) {
         const key=keys[tags.varint()],value=values[tags.varint()];
-        if (['name','name:ja','name_ja','class','subclass','rank'].includes(key)) props[key]=value;
+        if (key==='name') names.local=value;
+        else if (nameField.test(key)) {
+          const locale=key.slice(5);
+          if (key[4]===':' || !names[locale]) names[locale]=value;
+        } else if (['class','subclass','rank'].includes(key)) props[key]=value;
       }
-      const name=props['name:ja'] || props.name_ja || props.name;
-      if (typeof name!=='string' || !name.trim() || name.length>42) continue;
       const type=layer==='place' ? 'place' : layer==='park' ? 'park' : layer==='mountain_peak' ? 'peak' :
         interest[props.subclass] || interest[props.class];
       if (!type) continue;
       const rank=layer==='place' ? placeRank[props.class] ?? 7 : type==='peak' ? 7 : 8;
       decodeGeometry(feature.get(4),{moveTo(x,y){
         if (x<0 || y<0 || x>=extent || y>=extent) return;
-        result.push(prepareLabel({name,placeClass:props.class,point:[longitude(tile.x+x/extent,tile.count),latitude(tile.y+y/extent,tile.count)],
+        result.push(prepareLabel({names,placeClass:props.class,point:[longitude(tile.x+x/extent,tile.count),latitude(tile.y+y/extent,tile.count)],
           type,rank,order:Number(props.rank)||10}));
       }},extent,(x,y)=>[x,y]);
     }
@@ -117,6 +157,23 @@ function projector(view,width,height,elevation,heights) {
 
 export function createPlaceLabels(host,toggle,geography,elevation,stationElevation) {
   let request,scene,currentView,names=[],base=[],stamp='',version=0;
+  const measure=labelMetrics(host);
+  document.addEventListener(viewerLanguageChange,updated);
+  // Reserve the readouts and locator without forcing layout on each flight frame.
+  const overlays=host.parentElement.querySelectorAll('.volume-site, #volume-locator, #volume-scale, .volume-credit');
+  let reserved=[];
+  const resize=new ResizeObserver(()=>{
+    const origin=host.getBoundingClientRect();
+    reserved=[];
+    for (const el of overlays) {
+      const rect=el.getBoundingClientRect();
+      if (rect.width && rect.height) reserved.push([rect.left-origin.left,rect.top-origin.top,
+        rect.right-origin.left,rect.bottom-origin.top]);
+    }
+    updated();
+  });
+  resize.observe(host);
+  for (const el of overlays) resize.observe(el);
   let stations=[];
   let placeHeights=new WeakMap(),stationHeights=new WeakMap();
   function invalidate() {
@@ -132,7 +189,7 @@ export function createPlaceLabels(host,toggle,geography,elevation,stationElevati
     if (currentView) draw(currentView);
   }
   function setStations(next) {
-    stations=next.map(({name,point})=>prepareLabel({name,point,type:'amedas',rank:2,order:-1}));
+    stations=next.map(({name,english,point})=>prepareLabel({names:{ja:name,en:english,local:name},point,type:'amedas',rank:2,order:-1}));
     stationHeights=new WeakMap();
     version++;
   }
@@ -143,9 +200,13 @@ export function createPlaceLabels(host,toggle,geography,elevation,stationElevati
     request=next;
     if (!base.length) geography().then(data=>{
       if (!data || signal.aborted) return;
-      base=(data.cities??[]).map(([name,lon,lat,,population])=>({name,point:[lon,lat],type:'place',
+      base=(data.cities??[]).map(([ja,lon,lat,,population])=>({
+        names:{ja,en:regionalEnglishName(ja)},point:[lon,lat],type:'place',
         rank:population>=2000000 ? 1 : population>=300000 ? 2 : 3,order:1/Math.max(1,population)}));
-      for (const [name,lon,lat] of data.mountains??[]) base.push({name,point:[lon,lat],type:'peak',rank:7,order:10});
+      for (const [ja,lon,lat] of data.mountains??[]) {
+        const en=ja.startsWith('富士山＜') ? 'Mount Fuji' : regionalEnglishName(ja);
+        base.push({names:{ja,en},point:[lon,lat],type:'peak',rank:7,order:10});
+      }
       base.forEach(prepareLabel);
       updated();
     });
@@ -179,32 +240,38 @@ export function createPlaceLabels(host,toggle,geography,elevation,stationElevati
     if (key===stamp) return;
     stamp=key;
     const project=projector(view,width,height,elevation,placeHeights);
+    const lang=viewerLocale();
     const candidates=[];
     if (toggle.checked) {
       for (const group of [base,names]) for (const label of group) {
         if (label.placeClass==='country' && view.radius<500) continue;
         const p=project(label);
         if (!p || p.depth/((view.lens*.5)*height)>limits[label.rank]) continue;
-        candidates.push({label,...p});
+        if (!measure(label,lang)) continue;
+        // Prefer localized tile names over the Japanese-only backup list.
+        const fallback=group===base && lang!=='ja' && lang!=='en';
+        candidates.push({label,...p,fallback});
       }
     }
     if (stations.length && view.radius<=160) {
       const projectStation=projector(view,width,height,stationElevation,stationHeights);
       for (const label of stations) {
         const p=projectStation(label);
-        if (p && p.depth<=.35*(view.lens*.5)*height) {
+        if (p && p.depth<=.35*(view.lens*.5)*height && measure(label,lang)) {
           candidates.push({label,...p});
         }
       }
     }
-    candidates.sort((a,b)=>a.label.rank-b.label.rank || a.label.order-b.label.order || a.depth-b.depth || a.label.name.localeCompare(b.label.name));
+    candidates.sort((a,b)=>Number(!!a.fallback)-Number(!!b.fallback) || a.label.rank-b.label.rank || a.label.order-b.label.order || a.depth-b.depth || a.label.name.localeCompare(b.label.name));
     const boxes=[],seen=new Set();
     const budget=Math.max(5,Math.min(26,Math.round(width*height/38000)));
     for (const c of candidates) {
       const {name,type,size,span}=c.label;
       if (seen.has(name)) continue;
       const left=Math.round(c.x+(type==='amedas' ? 6 : 0)),top=Math.round(c.y-9),right=left+span;
-      if (right>width-4 || boxes.some(([l,t,r,b])=>left<r+28 && right>l-28 && top<b+15 && top+18>t-15)) continue;
+      if (right>width-4 || top<4 || top+18>height-4 ||
+          reserved.some(([l,t,r,b])=>left<r+4 && right>l-4 && top<b+4 && top+18>t-4) ||
+          boxes.some(([l,t,r,b])=>left<r+28 && right>l-28 && top<b+15 && top+18>t-15)) continue;
       if (!c.visible()) continue;
       // Reuse nodes in display order, preserving visibility and tie-breaking.
       const el=host.children[boxes.length] ?? document.createElement('span');

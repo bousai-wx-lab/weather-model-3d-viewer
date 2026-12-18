@@ -1,6 +1,6 @@
-import { createVolumeViewer } from './volume-viewer.js?v=locator-warp-2';
+import { createVolumeViewer } from './volume-viewer.js?v=map-labels-1';
 import { msmFT3Catalog, loadMSMFT3, msmFT3Phase, msmFT3Clouds } from './archive.js?v=reuse-1';
-import { municipalityAt, loadAmedasStations } from './geography.js?v=1';
+import { municipalityAt, loadAmedasStations } from './geography.js?v=map-labels-1';
 
 const panel = document.querySelector('#volume-dialog');
 const forecastAreas = panel.querySelectorAll('.volume-stage, .volume-control-content');

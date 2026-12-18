@@ -37,6 +37,22 @@ const readings = {
   阿蘇山: 'あそさん aso', 羊蹄山: 'ようていざん yotei', 浅間山: 'あさまやま asama',
   ソウル: 'seoul', 釜山: 'ぷさん busan', 上海: 'しゃんはい shanghai', 台北: 'たいぺい taipei',
 };
+// English fallbacks for local city records without a Romanized search alias.
+const cityNames = {
+  八王子: 'Hachioji', いわき: 'Iwaki', 郡山: 'Koriyama', 川越: 'Kawagoe', 下関: 'Shimonoseki',
+  八戸: 'Hachinohe', 佐世保: 'Sasebo', 松本: 'Matsumoto', 呉: 'Kure', 長岡: 'Nagaoka',
+  弘前: 'Hirosaki', 苫小牧: 'Tomakomai', 帯広: 'Obihiro', 高岡: 'Takaoka', 室蘭: 'Muroran',
+  小樽: 'Otaru', 北見: 'Kitami', 酒田: 'Sakata', 鶴岡: 'Tsuruoka', 舞鶴: 'Maizuru', 鹿屋: 'Kanoya',
+};
+
+export function regionalEnglishName(name) {
+  const short = name === '東京都' ? '東京' : name.replace(/(?:特別|広域)?市$/, '');
+  if (Object.hasOwn(cityNames, short)) return cityNames[short];
+  if (!Object.hasOwn(readings, short)) return;
+  const reading = readings[short].split(' ').find(word => /^[a-z]+$/.test(word));
+  return reading && reading[0].toUpperCase() + reading.slice(1);
+}
+
 const kinds = {city: '都市', prefecture: '都道府県', mountain: '山岳', landmark: '地点', coordinate: '緯度・経度'};
 const outside = '日本域（MSM）の表示範囲外です。';
 

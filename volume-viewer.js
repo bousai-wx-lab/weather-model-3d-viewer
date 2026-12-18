@@ -1,5 +1,5 @@
 import { coordinateLabel, surfaceCourse, surfaceOffset, wrapLongitude } from './global-coordinates.js?v=msm-city-1';
-import { bindPlaceSearch } from './place-search.js?v=msm-city-1';
+import { bindPlaceSearch } from './place-search.js?v=map-labels-1';
 import { acceleration, fromSlider, globeTurn, heightText, levelStep, lookLimit, maximumHeight,
   reliefAt, spaceBlend, toSlider, travelLimit } from './globe-navigation.js?v=msm-city-1';
 import { createCityScene } from './urban-scene.js?v=msm-buildings-2';
@@ -8,7 +8,8 @@ import { flightModels } from './volume-flight-models.js?v=flight-model-visibilit
 import { oceanGrid } from './volume-cloud-patterns.js?v=reuse-1';
 import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=cloud-flight-1';
 import { canvasGraphics } from './volume-canvas.js?v=cloud-flight-1';
-import { createPlaceLabels } from './volume-labels.js?v=msm-city-1';
+import { createPlaceLabels } from './volume-labels.js?v=map-labels-1';
+import { viewerLanguageChange, viewerLocale, viewerMessage } from './viewer-language.js?v=map-labels-1';
 import { groundLineOpacity,createGroundLineOverlay,createGroundImagery,groundMap,loadElevation,pressureOverlay,createSeaMask } from './volume-ground.js?v=msm-city-1';
 import { camera } from './volume-ground-cpu.js?v=reuse-1';
 import { createVolumeCoast } from './volume-coast.js?v=reuse-1';
@@ -30,6 +31,17 @@ const tokyoBayView = { lon: 139.86, lat: 35.56, yaw: .84, pitch: .19, height: 50
 const deg = 180 / Math.PI;
 const format = n => Math.round(n).toLocaleString('ja-JP');
 const windLayerName = layer => layer === '10m' ? '地上10 m' : layer+' hPa';
+
+function readoutHeight(metres, metresOnly = false) {
+  if (!Number.isFinite(metres)) return '—';
+  const locale = viewerLocale();
+  if (locale === 'ja') return metresOnly ? format(metres)+'m' : heightText(metres);
+  if (metresOnly) return Math.round(metres).toLocaleString(locale)+' m';
+  const km = Math.abs(metres)>=1000;
+  return (km ? metres/1000 : metres).toLocaleString(locale, {
+    maximumFractionDigits: km && Math.abs(metres)<100000 ? 3 : km ? 1 : 0,
+  })+(km ? ' km' : ' m');
+}
 
 // The ground canvases are linear in longitude and latitude. Carry their
 // overlap into the next frame before the tile loader paints original pixels.
@@ -995,9 +1007,9 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
   function readPosition(focus=[view.lon,view.lat]) {
     const {point,altitude}=cameraPosition(view);
     const height=altitude-surfaceHeight(point);
-    const agl=heightText(height),asl=heightText(altitude);
+    const agl=readoutHeight(height),asl=viewerMessage('海抜 {0}',readoutHeight(altitude));
     get('agl').textContent=agl;
-    get('eye-altitude').textContent='海抜 '+asl;
+    get('eye-altitude').textContent=asl;
     if (!bird && Number.isFinite(height)) {
       const slider=get('height');
       const step=toSlider(view.mode==='eye' ? eyeHeight() : height);
@@ -1006,9 +1018,14 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       for (const b of presetButtons) b.setAttribute('aria-pressed',String(Math.abs(height-Number(b.dataset.height))<.5));
       distanceBar();
     }
-    const name=city && cityPoint?.every((n,i)=>Math.abs(n-focus[i])<.0001) ?
+    // The reverse geocoder supplies Japanese names only. Keep coordinates in other locales.
+    const locale=viewerLocale();
+    const name=locale==='ja' && city && cityPoint?.every((n,i)=>Math.abs(n-focus[i])<.0001) ?
       city.prefecture+city.municipality : coordinateLabel(view.lon,view.lat);
-    get('location').textContent=bird ? name : name+'　地表から '+agl+'　海抜 '+asl;
+    const [position,aboveGround,aboveSea]=get('location').children;
+    position.textContent=name;
+    aboveGround.textContent=bird ? '' : viewerMessage('地表から {0}',agl);
+    aboveSea.textContent=bird ? '' : asl;
   }
   function distanceBar() {
     const label=get('distance'), pixels=canvas.clientHeight*view.lens/2;
@@ -1159,11 +1176,13 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const ground=surfaceHeight(point), z=ground+agl;
     syncLocator();
     if (bird) {
-      const altitude=Number.isFinite(z) ? format(z)+'m' : '—';
+      const altitude=readoutHeight(z,true);
+      const clearance=readoutHeight(agl,true);
       const landed=bird.state==='landed';
-      flightAltitude.firstElementChild.textContent=landed ? '着地　標高'+format(ground)+'m' :
-        locationLabel.parentNode===padReadings ? '地上高 '+format(agl)+'m' : '地表から'+format(agl)+'m上空';
-      flightAltitude.lastElementChild.textContent=landed ? '' : '　海抜'+altitude;
+      flightAltitude.firstElementChild.textContent=landed ? viewerMessage('着地　標高{0}',readoutHeight(ground,true)) :
+        viewerMessage(locationLabel.parentNode===padReadings ? '地上高 {0}' : '地表から{0}上空',clearance);
+      flightAltitude.lastElementChild.textContent=landed ? ''
+        : (viewerLocale()==='ja' ? '　' : ' ') + viewerMessage('海抜{0}',altitude);
       // flyStep advances in horizontal km/s, after acceleration and landing flare.
       // Pausing or reaching the map edge stops travel without clearing that momentum.
       const kmh=bird.state==='flying' && !bird.edge ? Math.round(bird.speed*3600) : 0;
@@ -1181,6 +1200,9 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       graphics.upload('probe',probe,'LINES');
     }
   }
+  document.addEventListener(viewerLanguageChange,()=>{
+    if (dialog.open && view && data) readout();
+  });
   async function resolveLocation() {
     locationRequest?.abort();
     const point=[view.lon,view.lat], request=new AbortController();

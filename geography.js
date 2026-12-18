@@ -61,7 +61,8 @@ export function loadAmedasStations() {
       const lon = stationCoordinate(row?.lon, 180);
       const lat = stationCoordinate(row?.lat, 90);
       if (Number.isFinite(lon + lat) && typeof row.kjName === 'string' && row.kjName.trim()) {
-        stations.push({ point: [lon, lat], name: row.kjName.trim() });
+        const english = typeof row.enName === 'string' ? row.enName.trim() : '';
+        stations.push({ point: [lon, lat], name: row.kjName.trim(), english });
       }
     }
     if (!stations.length) throw new Error('アメダス地点情報がありません');

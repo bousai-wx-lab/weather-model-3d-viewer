@@ -1,4 +1,4 @@
-import { messages } from './viewer-language-data.js?v=language-1';
+import { messages } from './viewer-language-data.js?v=map-labels-1';
 
 const languages = new Map([
   ['ja', ['日本語', '言語']],
@@ -20,7 +20,7 @@ const languages = new Map([
 const translationOrder = [...languages.keys()].slice(1);
 const storageKey = 'bousai-3d-viewer-language';
 const localizedAttributes = ['aria-label', 'aria-valuetext', 'placeholder', 'title', 'alt'];
-const ignored = 'script, style, textarea, .viewer-language';
+const ignored = 'script, style, textarea, .viewer-language, #volume-names, #volume-location, #volume-eye-altitude, #volume-flight-altitude';
 const needsTranslation = /[ぁ-ヿ㐀-鿿]/u;
 const escapePattern = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -57,6 +57,16 @@ const patterns = Object.entries(messages).filter(([source]) => /\{\d+\}/.test(so
 });
 
 let language = 'ja';
+export const viewerLocale = () => language;
+export const viewerLanguageChange = 'viewer-language-change';
+
+export function viewerMessage(source, ...values) {
+  const translations = messages[source];
+  const localized = language === 'ja' ? source
+    : translations?.[translationOrder.indexOf(language)] ?? translations?.[0] ?? source;
+  return localized.replace(/\{(\d+)\}/g, (token, index) => values[index] ?? token);
+}
+
 function translate(value) {
   if (language === 'ja' || !needsTranslation.test(value)) return value;
   const source = value.trim();
@@ -170,6 +180,7 @@ if (selector) {
     if (locale !== 'ja') observer.observe(document.body, {
       subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: localizedAttributes,
     });
+    document.dispatchEvent(new Event(viewerLanguageChange));
   }
   applyLanguage(initialLanguage());
   selector.addEventListener('change', () => {
