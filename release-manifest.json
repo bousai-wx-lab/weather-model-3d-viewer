@@ -1,7 +1,7 @@
 {
   "tool_slug": "weather-model-3d-viewer",
   "generator": "Weather Model 3D Viewer release inventory",
-  "generated_at": "2026-12-18T09:19:33Z",
+  "generated_at": "2026-12-18T09:33:46Z",
   "files": [
     {
       "path": ".github/workflows/privacy-gate.yml",
@@ -89,8 +89,8 @@
     },
     {
       "path": "forecast-3d.js",
-      "bytes": 4160,
-      "sha256": "6300bd5d624363ff9bb652d7df9de6114ef88331ae0a3c7241b99405767eac50",
+      "bytes": 4161,
+      "sha256": "cd0c7104e1c3eeb84f29709f3aed8c4a5e875f143090b6f0e2e9dd9bce4896a0",
       "mime_type": "text/javascript"
     },
     {
@@ -125,8 +125,8 @@
     },
     {
       "path": "index.html",
-      "bytes": 39872,
-      "sha256": "4cded1ecd4d8ccf69847283ca8e3e389b7e9973986e8fbd3af537b5541c03342",
+      "bytes": 39876,
+      "sha256": "147f1248beba711bc09bbd167fd745fcb45992e69087ef0faef542fdad152371",
       "mime_type": "text/html"
     },
     {
@@ -263,8 +263,8 @@
     },
     {
       "path": "style.css",
-      "bytes": 105374,
-      "sha256": "5cd7ebf7da77592641c69690242cf8383dec410a71fca1b3109eb20739d619a0",
+      "bytes": 106027,
+      "sha256": "e02a78013ea48d58070a2099a302fec34b6ac975d3ccae0957f9a76390fd4165",
       "mime_type": "text/css"
     },
     {
@@ -299,8 +299,8 @@
     },
     {
       "path": "viewer-language.js",
-      "bytes": 7978,
-      "sha256": "2d35826c1cb5238f17ef2ce5faf33cc90b125b811a66c4ba66a935eb078f10e0",
+      "bytes": 7995,
+      "sha256": "8cb4694f9585b3fbf3251faa551820d5b3d05bdd330cb61b561438eb7f0638c6",
       "mime_type": "text/javascript"
     },
     {
@@ -425,8 +425,8 @@
     },
     {
       "path": "volume-labels.js",
-      "bytes": 13946,
-      "sha256": "bc804bddbdcaa44bb3a767f0727a1447bda2aca75b1fbae6a176afbcbc33e340",
+      "bytes": 19491,
+      "sha256": "0a830137fa1c14575b362d169b9ae7a4b8b0d66e6d49c4f87c39844bd2e127ce",
       "mime_type": "text/javascript"
     },
     {
@@ -479,8 +479,8 @@
     },
     {
       "path": "volume-viewer.js",
-      "bytes": 156299,
-      "sha256": "691619415862b7c6c1058bf5fe96b049326ea6a0e5d4f9f58fc3a34302ef6d91",
+      "bytes": 156783,
+      "sha256": "f944aeed4afbb7f0d5c918b39d1b837591bc06644efde9b6e6a8dc23fbfe74ed",
       "mime_type": "text/javascript"
     },
     {

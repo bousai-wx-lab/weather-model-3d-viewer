@@ -2,7 +2,7 @@ import { Protobuf, decodeGeometry, latitude, longitude, visibleTiles } from './b
 import { clamp, earthRadius } from './volume-data.js?v=lean-ft3-1';
 import { fetchTile, visitTiles } from './volume-ground.js?v=msm-city-1';
 import { regionalEnglishName } from './place-search.js?v=map-labels-1';
-import { viewerLanguageChange, viewerLocale } from './viewer-language.js?v=locator-zoom-1';
+import { viewerLanguageChange, viewerLocale } from './viewer-language.js?v=locator-names-1';
 
 const decoder=new TextDecoder();
 const nameField=/^name[:_](ja|en|es|pt|fr|de|zh|zh-Hans|zh-Hant|ko|id|hi|ar|ru|tr|vi|latin|nonlatin|ja-Latn|ko-Latn|int)$/;
@@ -115,6 +115,150 @@ function tileNames(data,tile) {
   return result;
 }
 
+async function readNames(tile,template,signal,priority='auto') {
+  if (cache.has(tile.key)) return cache.get(tile.key);
+  const response=await fetchTile(template.replace('{z}/{x}/{y}',tile.key),signal,priority);
+  const buffer=await response.arrayBuffer();
+  if (signal.aborted || buffer.byteLength>4000000) return [];
+  const labels=tileNames(new Uint8Array(buffer),tile);
+  if (cache.size>=96) cache.delete(cache.keys().next().value);
+  cache.set(tile.key,labels);
+  return labels;
+}
+
+// The inset is independent of the 3D camera. Project only its visible
+// places, using the same language fallbacks and tile cache as the main map.
+export function createLocatorLabels(host,{wrap,x,y,coordinates,allowed=()=>true,geography}) {
+  const layer=document.createElement('span');
+  layer.className='locator-labels';
+  layer.setAttribute('aria-hidden','true');
+  host.append(layer);
+  const measure=document.createElement('canvas').getContext('2d');
+  const family=getComputedStyle(host).fontFamily;
+  const widths=new Map();
+  let base=[],extra=[],bounds,pin,request,timer,key='';
+  let loading=false;
+  async function loadCities() {
+    loading=true;
+    const data=await geography();
+    loading=false;
+    if (!data) return;
+    base=data.cities.map(([ja,lon,lat,,population],order)=>({
+      names:{ja,en:regionalEnglishName(ja)},point:[lon,lat],rank:population>=300000 ? 2 : 3,order
+    }));
+    render();
+  }
+
+  function render() {
+    if (!bounds || host.hidden) return;
+    const {left,top,zoom}=bounds;
+    const width=host.clientWidth,height=host.clientHeight,lang=viewerLocale();
+    const size=width<160 ? 10 : 11;
+    measure.font='650 '+size+'px '+family;
+    layer.style.fontSize=size+'px';
+    const candidates=[];
+    function add(label) {
+      const [lon,lat]=label.point;
+      let dx=x(lon)-left;
+      if (wrap && dx<0) dx++;
+      const u=dx*zoom,v=(y(lat)-top)*zoom;
+      if (u<=0 || u>=1 || v<=0 || v>=1 || !allowed(lon,lat)) return;
+      const px=Math.round(u*width),py=Math.round(v*height);
+      if (px<5 || px>width-5 || py<9 || py>height-9) return;
+      const country=label.rank===0;
+      const localized=label.names[lang] || (lang.startsWith('zh-') && label.names.zh);
+      const name=localName(label.names,localized || lang==='ja' ? lang : 'en');
+      if (!name) return;
+      candidates.push({label,name,country,px,py,score:label.rank+(localized ? 0 : .6)});
+    }
+    for (const item of base) add(item);
+    for (const item of extra) add(item);
+    candidates.sort((a,b)=>a.score-b.score || a.label.order-b.label.order);
+    const rectangles=[],selected=[],seen=new Set();
+    if (pin) {
+      const [u,v]=pin;
+      rectangles.push([u*width-11,v*height-13,u*width+11,v*height+13]);
+    }
+    const budget=Math.max(3,Math.min(11,Math.round(width*height/2600)));
+    for (const {label,name,country,px,py} of candidates) {
+      if (seen.has(name)) continue;
+      const id=size+' '+name;
+      if (!widths.has(id)) {
+        if (widths.size>=512) widths.clear();
+        widths.set(id,Math.ceil(measure.measureText(name).width)+2);
+      }
+      const span=widths.get(id)+7;
+      for (const reverse of [false,true]) {
+        const l=reverse ? px+2-span : px-2,r=l+span,t=py-7,b=py+7;
+        if (l<3 || r>width-3 || rectangles.some(([x0,y0,x1,y1])=>l<x1+4 && r>x0-4 && t<y1+2 && b>y0-2)) continue;
+        const el=document.createElement('span');
+        el.className='locator-label'+(country ? ' country' : '')+(reverse ? ' reverse' : '');
+        el.style.left=l+'px'; el.style.top=t+'px'; el.style.width=span+'px';
+        el.dataset.lon=label.point[0]; el.dataset.lat=label.point[1];
+        const dot=document.createElement('span'),text=document.createElement('span');
+        dot.className='locator-label-dot'; text.className='locator-label-text';
+        text.textContent=name;
+        el.append(dot,text);
+        selected.push(el);
+        rectangles.push([l,t,r,b]);
+        seen.add(name);
+        break;
+      }
+      if (selected.length>=budget) break;
+    }
+    layer.replaceChildren(...selected);
+  }
+
+  async function load(tiles,signal) {
+    const labels=[];
+    try {
+      const template=await tileTemplate(signal);
+      await visitTiles(tiles,signal,async tile=>{
+        const rows=await readNames(tile,template,signal,'low');
+        for (const row of rows) if (row.type==='place' && row.rank>=2 && row.rank<=4) labels.push(row);
+      },2);
+      if (!signal.aborted) { extra=labels; render(); }
+    } catch { /* The bundled cities still work without name tiles. */ }
+  }
+
+  function update(left,top,zoom) {
+    if (zoom===1 || host.hidden) {
+      clearTimeout(timer); request?.abort();
+      bounds=null; key=''; extra=[]; layer.replaceChildren();
+      return;
+    }
+    if (!loading && !base.length) loadCities();
+    bounds={left,top,zoom};
+    const map={width:1,height:1,coordinates:([u,v])=>coordinates(left+u/zoom,top+v/zoom)};
+    const span=map.coordinates([1,0])[0]-map.coordinates([0,0])[0];
+    const z=clamp(Math.floor(Math.log2(720/span)),1,9);
+    const tiles=visibleTiles(map,z).slice(0,12);
+    const next=tiles.map(tile=>tile.key).join(',');
+    if (next!==key) {
+      key=next;
+      clearTimeout(timer); request?.abort();
+      const {signal}=request=new AbortController();
+      timer=setTimeout(()=>load(tiles,signal),180);
+    }
+    render();
+  }
+  function movePin(u,v,redrawing) {
+    if (pin && Math.abs(pin[0]-u)<.035 && Math.abs(pin[1]-v)<.045) return;
+    pin=[u,v];
+    if (bounds && !redrawing) render();
+  }
+  function hit(clientX,clientY) {
+    for (const element of layer.children) {
+      const r=element.getBoundingClientRect();
+      if (clientX>=r.left && clientX<=r.right && clientY>=r.top && clientY<=r.bottom)
+        return [Number(element.dataset.lon),Number(element.dataset.lat)];
+    }
+  }
+  document.addEventListener(viewerLanguageChange,render);
+  new ResizeObserver(render).observe(host);
+  return {update,movePin,hit};
+}
+
 // Match the globe, terrain height, field of view and camera used by WebGL.
 // The tangent test also hides labels anchored on the far side of the Earth.
 function projector(view,width,height,elevation,heights) {
@@ -218,15 +362,7 @@ export function createPlaceLabels(host,toggle,geography,elevation,stationElevati
         for (const tile of visibleTiles(map,zoom).slice(0,20)) tiles.set(tile.key,tile);
       }
       await visitTiles([...tiles.values()],signal,async tile=>{
-        let labels=cache.get(tile.key);
-        if (!labels) {
-          const response=await fetchTile(template.replace('{z}/{x}/{y}',tile.key),signal);
-          const buffer=await response.arrayBuffer();
-          if (signal.aborted || buffer.byteLength>4000000) return;
-          labels=tileNames(new Uint8Array(buffer),tile);
-          if (cache.size>=96) cache.delete(cache.keys().next().value);
-          cache.set(tile.key,labels);
-        }
+        const labels=await readNames(tile,template,signal);
         if (!signal.aborted) {names.push(...labels); version++;}
       });
       if (!signal.aborted) updated();

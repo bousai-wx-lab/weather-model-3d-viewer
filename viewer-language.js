@@ -89,7 +89,7 @@ const attributeSources = new WeakMap();
 
 function translateText(node) {
   const parent = node.parentElement;
-  if (!parent || parent.closest(ignored + ', #volume-names')) return;
+  if (!parent || parent.closest(ignored + ', #volume-names, .locator-labels')) return;
   const rendered = node.data;
   const previous = textSources.get(node);
   const original = previous?.rendered === rendered ? previous.original : rendered;

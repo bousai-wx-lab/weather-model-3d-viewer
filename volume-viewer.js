@@ -8,8 +8,8 @@ import { flightModels } from './volume-flight-models.js?v=flight-model-visibilit
 import { oceanGrid } from './volume-cloud-patterns.js?v=reuse-1';
 import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=cloud-flight-1';
 import { canvasGraphics } from './volume-canvas.js?v=cloud-flight-1';
-import { createPlaceLabels } from './volume-labels.js?v=locator-zoom-1';
-import { viewerLanguageChange, viewerLocale, viewerMessage } from './viewer-language.js?v=locator-zoom-1';
+import { createPlaceLabels, createLocatorLabels } from './volume-labels.js?v=locator-names-1';
+import { viewerLanguageChange, viewerLocale, viewerMessage } from './viewer-language.js?v=locator-names-1';
 import { groundLineOpacity,createGroundLineOverlay,createGroundImagery,groundMap,loadElevation,pressureOverlay,createSeaMask } from './volume-ground.js?v=msm-city-1';
 import { camera } from './volume-ground-cpu.js?v=reuse-1';
 import { createVolumeCoast } from './volume-coast.js?v=reuse-1';
@@ -63,18 +63,22 @@ function carryFlightMap(ctx,map,previous,photo) {
 
 // Map coordinates are fractions of the full, north-up overview. Rendering,
 // the camera pin and the inverse transform for a warp share this viewport.
-function bindLocator(locator,reset,{wrap=false,paint,select}) {
+function bindLocator(locator,reset,options) {
+  const {wrap=false,paint,select,coordinates}=options;
+  const labels=createLocatorLabels(locator,options);
+  let pressedPlace;
   const canvas=locator.querySelector('canvas'),pin=locator.querySelector('i');
   const pointers=new Map();
   let left=0,top=0,zoom=1,gesture,dragged=false,frame=0;
   let east,north,bearing,pose;
   const local=(x,y)=>[left+x/zoom,top+y/zoom];
 
-  function positionPin() {
+  function positionPin(redrawing=false) {
     if (east===undefined) return;
     let x=east-left;
     if (wrap && x<0) x++;
     const u=x*zoom,v=(north-top)*zoom;
+    labels.movePin(u,v,redrawing);
     const visible=u>=0 && u<=1 && v>=0 && v<=1;
     if (pin.hidden===visible) pin.hidden=!visible;
     if (!visible) return;
@@ -84,7 +88,8 @@ function bindLocator(locator,reset,{wrap=false,paint,select}) {
   function draw() {
     frame=0;
     paint(left,top,zoom);
-    positionPin();
+    positionPin(true);
+    labels.update(left,top,zoom);
   }
   function change(scale,x,y) {
     const next=clamp(scale,1,16),limit=1-1/next;
@@ -136,6 +141,8 @@ function bindLocator(locator,reset,{wrap=false,paint,select}) {
   locator.onpointerdown=e=>{
     if (e.button!==0) return;
     dragged=pointers.size>0;
+    // Freeze the target on press even if a name tile arrives before release.
+    pressedPlace=dragged ? null : labels.hit(e.clientX,e.clientY);
     pointers.set(e.pointerId,e);
     locator.setPointerCapture(e.pointerId);
     anchor();
@@ -151,7 +158,7 @@ function bindLocator(locator,reset,{wrap=false,paint,select}) {
   locator.onclick=e=>{
     if (locator.hidden || (e.detail && (dragged || pointers.size))) return;
     const [u,v]=e.detail ? pointer(e) : [.5,.5];
-    if (u>=0 && u<=1 && v>=0 && v<=1) select(...local(u,v));
+    if (u>=0 && u<=1 && v>=0 && v<=1) select(e.detail && pressedPlace ? pressedPlace : coordinates(...local(u,v)));
   };
   locator.onkeydown=e=>{
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1204,6 +1211,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     const coast=pathFor(context.geometry.coast,true);
     const borders=pathFor(context.geometry.prefectures ?? [],false);
     const position=bindLocator(locator,resetLocator,{
+      x,y,geography:geographicNames,allowed:inForecast,
+      coordinates:(u,v)=>[lon+(u-.5)*step/kx,lat+(.5-v)*step/KM_LAT],
       paint(left,top,zoom) {
         ctx.fillStyle='#1f4256';
         ctx.fillRect(0,0,size,size);
@@ -1215,9 +1224,8 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
         ctx.lineWidth=1.5/zoom; ctx.strokeStyle='#d2f1ff91'; ctx.stroke(borders);
         ctx.restore();
       },
-      select(u,v) {
+      select(point) {
         if (!view || !data) return;
-        const point=[lon+(u-.5)*step/kx,lat+(.5-v)*step/KM_LAT];
         if (!inForecast(...point)) {
           message('MSMの予報範囲内を選んでください。');
           return;
