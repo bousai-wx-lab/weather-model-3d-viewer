@@ -51,6 +51,8 @@
     "upper-snow.js",
     "urban-scene.js",
     "urban.js",
+    "viewer-language-data.js",
+    "viewer-language.js",
     "volume-airplane.js",
     "volume-beetle.js",
     "volume-bird.js",
@@ -112,6 +114,12 @@
     "x.com"
   ],
   "allowed_browser_api_fragments": {
+    "viewer-language.js": {
+      "localStorage": [
+        "window.localStorage.getItem(storageKey)",
+        "window.localStorage.setItem(storageKey, selected)"
+      ]
+    },
     "volume-viewer.js": {
       "localStorage": [
         "window.localStorage.getItem(qualityKey)",
@@ -238,6 +246,8 @@
     "upper-snow.js",
     "urban-scene.js",
     "urban.js",
+    "viewer-language-data.js",
+    "viewer-language.js",
     "volume-airplane.js",
     "volume-beetle.js",
     "volume-bird.js",

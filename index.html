@@ -7,7 +7,7 @@
   <meta name="description" content="気象庁のMSMの3時間予報を、風・降水・雲・湿数の立体地図で見るツール。">
   <meta name="theme-color" content="#101318">
   <title>Weather Model 3D Viewer | Bousai Wx Lab</title>
-  <link rel="stylesheet" href="style.css?v=locator-pose-1">
+  <link rel="stylesheet" href="style.css?v=language-1">
   <link rel="icon" href="bousai-wx-lab-icon.png" type="image/png">
   <meta name="referrer" content="no-referrer">
   <link rel="canonical" href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/">
@@ -17,6 +17,7 @@
   <link rel="modulepreload" href="archive.js?v=reuse-1">
   <script type="module" src="forecast-3d.js?v=locator-warp-2"></script>
   <script type="module" src="analytics-consent.js?v=2"></script>
+  <script type="module" src="viewer-language.js?v=language-1"></script>
 </head>
 <body>
   <dialog open id="volume-dialog" aria-labelledby="volume-title">
@@ -53,7 +54,13 @@
       </div>
       <button id="volume-retry" type="button" aria-describedby="volume-graphics-info" hidden>WebGLを再試行</button>
       <p id="volume-catalog" role="status" hidden></p>
-      <a id="volume-x" href="https://x.com/bousai_wx_lab" target="_blank" rel="noopener noreferrer" aria-label="Bousai Wx Labの公式Xを新しいタブで開く" title="Bousai Wx Lab 公式X"><span aria-hidden="true">𝕏</span></a>
+      <div class="volume-header-links" dir="ltr">
+        <a id="volume-x" href="https://x.com/bousai_wx_lab" target="_blank" rel="noopener noreferrer" aria-label="Bousai Wx Labの公式Xを新しいタブで開く" title="Bousai Wx Lab 公式X"><span aria-hidden="true">𝕏</span></a>
+        <label class="viewer-language">
+          <span class="viewer-language-label" aria-hidden="true">Language</span>
+          <select class="viewer-language-select" aria-label="Language"></select>
+        </label>
+      </div>
     </header>
     <section id="analytics-consent" aria-label="アクセス解析の設定" hidden>
       <p>許可した場合、Google Analytics がクッキーを使って閲覧を計測します。飛行操作や地点は計測しません。<a href="https://policies.google.com/technologies/partner-sites?hl=ja" target="_blank" rel="noopener noreferrer">Googleによるデータの利用</a></p>
