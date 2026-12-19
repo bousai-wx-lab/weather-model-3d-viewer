@@ -1,5 +1,5 @@
-import { createVolumeViewer } from './volume-viewer.js?v=place-temp-1';
-import { msmFT3Catalog, loadMSMFT3, msmFT3Phase, msmFT3Clouds } from './archive.js?v=reuse-1';
+import { createVolumeViewer } from './volume-viewer.js?v=msm-hourly-1';
+import { msmHourlyCatalog, loadMSMHourly, msmHourlyPhase, msmHourlyClouds, msmTimeReached, recentRunTimes } from './archive.js?v=msm-hourly-1';
 import { municipalityAt, loadAmedasStations } from './geography.js?v=map-labels-1';
 
 const panel = document.querySelector('#volume-dialog');
@@ -12,7 +12,8 @@ const jst = new Intl.DateTimeFormat('ja-JP', {
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
 const formatTime = value => jst.format(new Date(value));
-let viewer, geometry, sectionNames, selectedRun;
+let viewer, geometry, sectionNames, selectedEnd, clockTimer;
+let catalogue;
 let byTime = new Map();
 let followNewest = true;
 
@@ -30,36 +31,48 @@ function geographicNames() {
 }
 
 function selectSlot() {
-  const slot = byTime.get(time.value);
+  const candidate = byTime.get(time.value);
+  const slot = candidate && msmTimeReached(candidate.end) ? candidate : null;
   for (const area of forecastAreas) area.inert = !slot;
   if (!slot) {
-    if (selectedRun) viewer.clear();
-    selectedRun = undefined;
+    if (selectedEnd) viewer.clear();
+    selectedEnd = undefined;
     return;
   }
-  if (selectedRun === slot.run) return;
-  selectedRun = slot.run;
+  if (selectedEnd === slot.end) return;
+  selectedEnd = slot.end;
   viewer.select({ ...slot, key: 'msm', label: 'MSM', geometry, formatTime,
-    loadClouds: (end, grid, signal) => msmFT3Clouds(slot.run, end, grid, signal) });
+    loadClouds: (end, fields, signal) => msmHourlyClouds(slot.run, end, fields, signal) });
 }
 
-function showSlots(slots, complete) {
+function showSlots({ slots, errors }, complete) {
   const previous = time.value;
-  if (!complete && previous && !slots.some(slot => slot.end === previous)) return;
-  if (!complete && !slots.length) return;
-  const sorted = slots.slice().sort((a, b) => b.end.localeCompare(a.end));
+  const now = Date.now();
+  const recent = new Set(recentRunTimes(now));
+  const sorted = slots.filter(slot => recent.has(slot.run) && msmTimeReached(slot.end, now))
+    .sort((a, b) => b.end.localeCompare(a.end));
+  if (!complete && previous && msmTimeReached(previous, now) && !sorted.some(slot => slot.end === previous)) return;
+  if (!complete && !sorted.length && (!previous || msmTimeReached(previous, now))) return;
   byTime = new Map(sorted.map(slot => [slot.end, slot]));
-  // The early and final snapshots often contain the same times.
-  if (time.length!==sorted.length || sorted.some(({end},i)=>time.options[i].value!==end)) {
+  if (time.length !== sorted.length || sorted.some(({end}, i) => time.options[i].value !== end)) {
     time.replaceChildren(...sorted.map(({ end }) => new Option(formatTime(end), end)));
   }
-  // The first list can lag behind the source. Follow newly confirmed slots
-  // only during startup, never after an explicit selection or on a refresh.
+  // Follow newly confirmed slots during startup. Afterward, keep the selected time.
   if (!followNewest && byTime.has(previous)) time.value = previous;
   if (complete && sorted.length) followNewest = false;
   time.disabled = !sorted.length;
-  if (sorted.length) status.hidden = true;
+  status.hidden = sorted.length > 0;
+  if (!sorted.length) status.textContent = errors
+    ? '配信元に接続できませんでした。時間をおいて再読み込みしてください。'
+    : '直近7日間に地上と上層がそろった予報がありません。';
   selectSlot();
+}
+
+function updateClock() {
+  clearTimeout(clockTimer);
+  if (catalogue && !document.hidden) showSlots(catalogue, true);
+  const hour = 3600000;
+  clockTimer = setTimeout(updateClock, hour - Date.now() % hour);
 }
 
 async function update() {
@@ -69,23 +82,20 @@ async function update() {
     // Fetch the catalogue and the coast independently. Keep the newest
     // partial list if it arrives before the map can accept a selection.
     let partial;
-    const init=async()=>{
+    const init = async () => {
       geometry ??= await json('boundaries.json');
       viewer ??= createVolumeViewer(panel,
-        (key, run, end, signal) => loadMSMFT3(run, end, signal),
-        (key, run, end, fields, signal) => msmFT3Phase(run, end, fields, signal, byTime.get(end)?.phase),
+        (key, run, end, signal) => loadMSMHourly(run, end, signal),
+        (key, run, end, fields, signal) => msmHourlyPhase(run, end, fields, signal, byTime.get(end)?.phase),
         municipalityAt, geographicNames, loadAmedasStations);
-      if (partial) showSlots(partial,false);
+      if (partial) showSlots(partial, false);
     };
-    const [, {slots,errors}]=await Promise.all([init(),msmFT3Catalog(Date.now(), slots=>{
-      if (viewer) showSlots(slots,false);
-      else partial=slots;
+    const [, result] = await Promise.all([init(), msmHourlyCatalog(Date.now(), (slots, errors) => {
+      partial = { slots, errors };
+      if (viewer) showSlots(partial, false);
     })]);
-    showSlots(slots, true);
-    status.hidden = slots.length > 0;
-    if (!slots.length) status.textContent = errors
-      ? '配信元に接続できませんでした。時間をおいて再読み込みしてください。'
-      : '直近7日間に地上と上層がそろったFT3がありません。';
+    catalogue = result;
+    showSlots(catalogue, true);
   } catch {
     status.hidden = false;
     status.textContent = 'データの確認に失敗しました。時間をおいて再読み込みしてください。';
@@ -98,5 +108,11 @@ time.addEventListener('change', () => {
   followNewest = false;
   selectSlot();
 });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  updateClock();
+  void update();
+});
+updateClock();
 void update();
 setInterval(() => { if (!document.hidden) void update(); }, 10 * 60000);

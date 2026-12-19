@@ -197,36 +197,43 @@ async function listRuns(source, domain, earliest) {
   }
 }
 
-function openMetadata(source, spec, run) {
+function decodeMetadata(meta, path, source, spec, run, partial) {
+  if (source === 'data_spatial' && !meta.completed && !partial && !spec.name.startsWith('ncep_gfs')) return null;
+  if (!meta.valid_times?.length && !meta.completed) return null;
+  const reference = Date.parse(run);
+  const times = meta.valid_times?.map(time => Date.parse(time));
+  const step = spec.interval * HOUR;
+  if (Date.parse(meta.reference_time) !== reference || !times?.length || times.length > (spec.varying ? 400 : 120) ||
+      !times.every((time, i) => Number.isFinite(time) && time >= reference &&
+        (!partial || (time - reference) % step === 0) &&
+        (i === 0 || (spec.varying || partial ? time > times[i - 1] : time - times[i - 1] === step))) ||
+      !Array.isArray(meta.variables) || !meta.variables.every(name => /^[a-zA-Z0-9_]+$/.test(name))) {
+    throw new Error('配信元の予報時刻や要素一覧が一致しません。');
+  }
+  if (spec.varying) {
+    const allowed = new Set(expectedTimes(spec.name === 'ecmwf_ifs' ? 'ecmwf' : 'gfs', run, false));
+    if (times.some(time => !allowed.has(iso(time)))) throw new Error('未定義の予報時刻');
+  }
+  const variables = new Set(meta.variables);
+  if (spec.octahedral && variables.has('temperature_2m') && variables.has('dew_point_2m')) variables.add('relative_humidity_2m');
+  const date = times.map(iso);
+  return { path, times: spec.name === 'ncep_gfs025' ? date.filter(time =>
+    (Date.parse(time) - reference) % (3 * HOUR) === 0) : date, variables,
+    complete: source !== 'data_spatial' || meta.completed === true };
+}
+
+function openMetadata(source, spec, run, partial = false) {
   if (spec.regional) return regionalIFS().then(meta => meta?.run === run ? meta : null);
   const path = source + '/' + spec.name + '/' + runPath(run);
-  const pending = cached(catalogCache, 128, path, async () => {
+  const key = partial ? path + '/partial' : path;
+  const pending = cached(catalogCache, 128, key, async () => {
     const response = await get(SOURCE + '/' + path + '/meta.json');
     if (response.status === 404 || response.status === 403) return null;
     if (!response.ok) throw new Error('配信元の予報情報を取得できませんでした。');
-    const meta = await response.json();
-    if (source === 'data_spatial' && !meta.completed && !spec.name.startsWith('ncep_gfs')) return null;
-    if (!meta.valid_times?.length && !meta.completed) return null;
-    const times = meta.valid_times?.map((time) => Date.parse(time));
-    if (Date.parse(meta.reference_time) !== Date.parse(run) || !times?.length || times.length > (spec.varying ? 400 : 120) ||
-        !times.every((time, i) => Number.isFinite(time) && time >= Date.parse(run) &&
-          (i === 0 || (spec.varying ? time > times[i - 1] : time - times[i - 1] === spec.interval * HOUR))) ||
-        !Array.isArray(meta.variables) || !meta.variables.every((name) => /^[a-zA-Z0-9_]+$/.test(name))) {
-      throw new Error('配信元の予報時刻や要素一覧が一致しません。');
-    }
-    if (spec.varying) {
-      const allowed = new Set(expectedTimes(spec.name === 'ecmwf_ifs' ? 'ecmwf' : 'gfs', run, false));
-      if (times.some(time => !allowed.has(iso(time)))) throw new Error('未定義の予報時刻');
-    }
-    const variables = new Set(meta.variables);
-    if (spec.octahedral && variables.has('temperature_2m') && variables.has('dew_point_2m')) variables.add('relative_humidity_2m');
-    const date = times.map(iso);
-    return { path, times: spec.name === 'ncep_gfs025' ? date.filter(time =>
-      (Date.parse(time) - Date.parse(run)) % (3 * HOUR) === 0) : date, variables,
-      complete: source !== 'data_spatial' || meta.completed === true };
+    return decodeMetadata(await response.json(), path, source, spec, run, partial);
   });
   return pending.then((meta) => {
-    if ((!meta || !meta.complete) && catalogCache.get(path) === pending) catalogCache.delete(path);
+    if ((!meta || !meta.complete) && catalogCache.get(key) === pending) catalogCache.delete(key);
     return meta;
   });
 }
@@ -1290,8 +1297,9 @@ async function water(key, { surface, upper }, end) {
   return { pw, grid: upper.grid };
 }
 
-// The standalone viewer only admits exact, complete MSM FT3 pairs from data_spatial.
+// The standalone viewer uses three target hours from each MSM run.
 const THREE_HOURS = 3 * HOUR;
+const FORECAST_HOURS = [3, 4, 5];
 const requiredGround = Object.keys(SURFACE).filter(field => field !== 'shortwave').map(field => variable(field));
 const requiredAir = MSM_LEVELS.flatMap(level =>
   Object.keys(UPPER).filter(field => field !== 'upper_humidity' || level >= 300)
@@ -1302,13 +1310,60 @@ export function recentRunTimes(now) {
   return Array.from({ length: 56 }, (_, i) => iso(newest - i * THREE_HOURS));
 }
 
-function hasFT3(meta, end, fields) {
-  return meta?.complete && meta.times.includes(end) && fields.every(name => meta.variables.has(name));
+function msmRunStart(run) {
+  const start = Date.parse(run);
+  return Number.isFinite(start) && start % THREE_HOURS === 0 && iso(start) === run ? start : NaN;
 }
 
-export function completeFT3(run, surface, upper) {
-  const end = iso(Date.parse(run) + THREE_HOURS);
-  return hasFT3(surface, end, requiredGround) && hasFT3(upper, end, requiredAir) ? { run, end } : null;
+export function msmForecastHour(run, end) {
+  const valid = Date.parse(end);
+  const hour = (valid - msmRunStart(run)) / HOUR;
+  return FORECAST_HOURS.includes(hour) && iso(valid) === end ? hour : null;
+}
+
+export function msmTimeReached(end, now = Date.now()) {
+  return Date.parse(end) <= now;
+}
+
+function msmUpperTimes(run, hour) {
+  const start = msmRunStart(run);
+  const first = iso(start + THREE_HOURS);
+  return hour === 3 ? [first] : [first, iso(start + 2 * THREE_HOURS)];
+}
+
+export function msmHourlySlots(run, surface, upper) {
+  const start = msmRunStart(run);
+  if (!Number.isFinite(start) || !surface || !upper ||
+      !requiredGround.every(name => surface.variables.has(name)) ||
+      !requiredAir.every(name => upper.variables.has(name))) return [];
+  return FORECAST_HOURS.flatMap(hour => {
+    const end = iso(start + hour * HOUR);
+    return surface.times.includes(end) && msmUpperTimes(run, hour).every(time => upper.times.includes(time))
+      ? [{ run, end, hour }] : [];
+  });
+}
+
+let msmProgress = [];
+
+async function currentMSMProgress(spec) {
+  const root = 'data_spatial/' + spec.name + '/';
+  const response = await get(SOURCE + '/' + root + 'in-progress.json', { cache: 'no-cache' });
+  if (!response.ok) return null;
+  const raw = await response.json();
+  const reference = Date.parse(raw.reference_time);
+  if (!Number.isFinite(reference)) return null;
+  const run = iso(reference);
+  if (!Number.isFinite(msmRunStart(run))) return null;
+  return { run, meta: decodeMetadata(raw, root + runPath(run), 'data_spatial', spec, run, true) };
+}
+
+async function msmInputs(run, progress = msmProgress) {
+  return Promise.all(Object.values(SPEC.msm).map((spec, i) => {
+    const current = progress[i];
+    return current?.run === run && current.meta
+      ? current.meta
+      : openMetadata('data_spatial', spec, run, true);
+  }));
 }
 
 // Cap the body itself even when HTTP omits Content-Length or adds compression.
@@ -1355,73 +1410,104 @@ async function indexedSlots(candidates) {
   }
   const slots = new Map();
   for (const { run, end, phase } of list.runs) {
-    requireFT3(run, end);
+    if (msmForecastHour(run, end) !== 3) throw new Error('MSMのFT3一覧が不正です。');
     if (slots.has(run)) throw new Error('MSMの初期値が重複しています。');
     if (phase !== undefined && !validPhase(phase)) {
       throw new Error('降水相の配信情報が不正です。');
     }
-    slots.set(run, { run, end, phase });
+    slots.set(run, { run, end, hour: 3, phase });
   }
   return candidates.filter(run => slots.has(run)).map(run => slots.get(run));
 }
 
-export async function msmFT3Catalog(now = Date.now(), onUpdate = () => {}) {
+export async function msmHourlyCatalog(now = Date.now(), onUpdate = () => {}) {
   const candidates = recentRunTimes(now);
-  const slots = await indexedSlots(candidates).catch(() => []);
-  const indexed = new Set(slots.map(slot => slot.run));
+  const progressPromise = Promise.all(Object.values(SPEC.msm).map(spec => currentMSMProgress(spec).catch(() => null)));
+  const indexed = await indexedSlots(candidates).catch(() => []);
+  const slots = new Map(indexed.map(slot => [slot.end, slot]));
+  if (slots.size) onUpdate([...slots.values()], 0);
+  const progress = await progressPromise;
+  msmProgress = progress;
   let errors = 0;
-  if (slots.length) onUpdate(slots.slice(), errors);
-  const { surface, upper } = SPEC.msm;
-  await batch(candidates.filter(run => !indexed.has(run)), async run => {
+  await batch(candidates, async run => {
     try {
-      const [ground, air] = await Promise.all([
-        openMetadata('data_spatial', surface, run),
-        openMetadata('data_spatial', upper, run),
-      ]);
-      const slot = completeFT3(run, ground, air);
-      if (slot) slots.push(slot);
+      const [surface, upper] = await msmInputs(run, progress);
+      for (const slot of msmHourlySlots(run, surface, upper)) {
+        if (!slots.has(slot.end)) slots.set(slot.end, slot);
+      }
     } catch {
       errors++;
     }
-  }, undefined, () => onUpdate(slots.slice(), errors));
-  return { slots, errors };
+  }, undefined, () => onUpdate([...slots.values()], errors));
+  return { slots: [...slots.values()], errors };
 }
 
-function requireFT3(run, end) {
-  const start = Date.parse(run);
-  if (!Number.isFinite(start) || iso(start) !== run || start % THREE_HOURS || iso(start + THREE_HOURS) !== end) {
-    throw new Error('MSMのFT3だけを選択できます。');
-  }
+function requireMSMTime(run, end) {
+  const hour = msmForecastHour(run, end);
+  if (hour === null) throw new Error('MSMのFT3・FT4・FT5を選択できます。');
+  if (!msmTimeReached(end)) throw new Error('対象日時に達してから選択できます。');
+  return hour;
 }
 
-// Keep only the two most recently selected forecasts. Each view adds its
-// own mutable cloud / precipitation / wind state to a fresh wrapper.
-const ft3Frames = new Map();
+const msmFrames = new Map();
+const msmUpperCache = new Map();
 
-export async function loadMSMFT3(run, end, signal) {
-  requireFT3(run, end);
+function recentValue(cache, key, value) {
+  cache.delete(key);
+  cache.set(key, value);
+  if (cache.size > 2) cache.delete(cache.keys().next().value);
+  return value;
+}
+
+function msmSpatial(run, spec, meta, names, end, signal) {
+  return readSpatial({ run, archive: { spec, meta } }, names, end, undefined, signal);
+}
+
+async function msmUpperGrid(run, meta, time, signal) {
+  const key = run + '/' + time;
+  const found = msmUpperCache.get(key);
+  if (found) return recentValue(msmUpperCache, key, found);
+  const data = await msmSpatial(run, SPEC.msm.upper, meta, requiredAir, time, signal);
   signal.throwIfAborted();
-  const previous = ft3Frames.get(run);
-  if (previous) {
-    ft3Frames.delete(run);
-    ft3Frames.set(run, previous);
-    return { ...previous, run, end };
-  }
-  const { surface, upper } = await getMapRun('msm', run);
+  return recentValue(msmUpperCache, key, data);
+}
+
+export async function loadMSMHourly(run, end, signal) {
+  const hour = requireMSMTime(run, end);
   signal.throwIfAborted();
-  if (!completeFT3(run, surface?.archive.meta, upper?.archive.meta)) {
-    throw new Error('地上と上層16面がそろったMSMのFT3を取得できません。');
+  const key = run + '/' + end;
+  const found = msmFrames.get(key);
+  if (found) return { ...recentValue(msmFrames, key, found), run, end };
+  const [surface, upper] = await msmInputs(run);
+  signal.throwIfAborted();
+  if (!msmHourlySlots(run, surface, upper).some(slot => slot.end === end)) {
+    throw new Error('この時刻には、同じ初期値の地上・上層データがそろっていません。');
   }
-  const fields = await crossSectionFields('msm', run, end, signal, { fullColumn: true });
+  const { surface: surfaceSpec, upper: upperSpec } = SPEC.msm;
+  const upperTimes = msmUpperTimes(run, hour);
+  const [ground, { elevation }, [before, after]] = await Promise.all([
+    msmSpatial(run, surfaceSpec, surface, requiredGround, end, signal),
+    modelTerrain('msm', surfaceSpec),
+    Promise.all(upperTimes.map(time => msmUpperGrid(run, upper, time, signal))),
+  ]);
+  signal.throwIfAborted();
+  requireMSMTime(run, end);
   const fits = (samples, [, , , , width, height]) => samples?.length === width * height;
-  if (!requiredAir.every(name => fits(fields.air[name], fields.upperGrid)) ||
-      !requiredGround.filter(name => !name.startsWith('cloud_cover')).every(name => fits(fields.ground[name], fields.surfaceGrid))) {
-    throw new Error('FT3の格子または要素が不足しています。');
+  if (!requiredAir.every(name => fits(before[name], upperSpec.grid) && (!after || fits(after[name], upperSpec.grid))) ||
+      !requiredGround.every(name => fits(ground[name], surfaceSpec.grid))) {
+    throw new Error('MSMの格子または要素が不足しています。');
   }
-  signal.throwIfAborted();
-  ft3Frames.set(run, fields);
-  if (ft3Frames.size > 2) ft3Frames.delete(ft3Frames.keys().next().value);
-  return { ...fields, run, end };
+  const air = after ? Object.fromEntries(requiredAir.map(name => [
+    name, interpolateGrid(before[name], after[name], (hour - 3) / 3),
+  ])) : before;
+  // Open-Meteo marks sea cells with -999 in its model elevation grids.
+  if (!terrainAboveSea.has(elevation)) {
+    terrainAboveSea.set(elevation, elevation.map(height => height <= -999 ? 0 : height));
+  }
+  const fields = { surfaceGrid: surfaceSpec.grid, upperGrid: upperSpec.grid, levels: MSM_LEVELS,
+    elevation: terrainAboveSea.get(elevation), ground, air, heightFactor: UPPER.height[4],
+    rainHours: 1, interpolated: Boolean(after) };
+  return { ...recentValue(msmFrames, key, fields), run, end };
 }
 
 async function sha256(bytes) {
@@ -1473,12 +1559,12 @@ async function preparedPhase(run, end, { surfaceGrid: grid, ground }, phase, sel
   return plane;
 }
 
-export async function msmFT3Phase(run, end, fields, signal, phase) {
-  requireFT3(run, end);
+export async function msmHourlyPhase(run, end, fields, signal, phase) {
+  const hour = requireMSMTime(run, end);
   signal.throwIfAborted();
   if (fields.run !== run || fields.end !== end) throw new Error('降水相の初期値・予報時刻が一致しません。');
   const { surfaceGrid, upperGrid, ground } = fields;
-  if (validPhase(phase) && typeof DecompressionStream === 'function' && globalThis.crypto?.subtle) {
+  if (hour === 3 && validPhase(phase) && typeof DecompressionStream === 'function' && globalThis.crypto?.subtle) {
     try {
       return await preparedPhase(run, end, fields, phase, signal);
     } catch {
@@ -1493,10 +1579,14 @@ export async function msmFT3Phase(run, end, fields, signal, phase) {
   return classifySnow(surfaceGrid, upperGrid, MSM_LEVELS, ground, air, elevation, signal);
 }
 
-export async function msmFT3Clouds(run, end, grid, signal) {
-  requireFT3(run, end);
+export function msmHourlyClouds(run, end, fields, signal) {
+  requireMSMTime(run, end);
   signal.throwIfAborted();
-  const layers = await weatherCloudFrame('msm', run, end, signal);
-  signal.throwIfAborted();
-  return { layers, total: layers.cloud_total, totalGrid: grid };
+  if (fields.run !== run || fields.end !== end) {
+    throw new Error('この時刻の雲量を取得できません。');
+  }
+  const layers = Object.fromEntries(WEATHER_CLOUD_FIELDS.map(field => [
+    field, quantize(fields.ground[SURFACE[field][0]], SURFACE[field]),
+  ]));
+  return { layers, total: layers.cloud_total, totalGrid: fields.surfaceGrid };
 }

@@ -8,8 +8,8 @@ import { flightModels } from './volume-flight-models.js?v=flight-model-visibilit
 import { oceanGrid } from './volume-cloud-patterns.js?v=reuse-1';
 import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=cloud-flight-1';
 import { canvasGraphics } from './volume-canvas.js?v=cloud-flight-1';
-import { createPlaceLabels, createLocatorLabels, createPlaceTemperatures } from './volume-labels.js?v=place-temp-1';
-import { viewerLanguageChange, viewerLocale, viewerMessage } from './viewer-language.js?v=place-temp-1';
+import { createPlaceLabels, createLocatorLabels, createPlaceTemperatures } from './volume-labels.js?v=msm-hourly-1';
+import { viewerLanguageChange, viewerLocale, viewerMessage } from './viewer-language.js?v=msm-hourly-1';
 import { groundLineOpacity,createGroundLineOverlay,createGroundImagery,groundMap,loadElevation,pressureOverlay,createSeaMask } from './volume-ground.js?v=msm-city-1';
 import { camera } from './volume-ground-cpu.js?v=reuse-1';
 import { createVolumeCoast } from './volume-coast.js?v=reuse-1';
@@ -897,7 +897,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
         entry={run:fields.run,end:fields.end,ground:fields.ground};
         cloudFrames.set(fields.air,entry);
       }
-      const inputs=entry.inputs ?? await context.loadClouds(time.value,fields.surfaceGrid,signal);
+      const inputs=entry.inputs ?? await context.loadClouds(time.value,fields,signal);
       if (signal.aborted || data!==fields || !dialog.open) return;
       entry.inputs=inputs;
       if (entry.packed && !graphics.software) {
@@ -2841,7 +2841,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     }
     cameraChanged();
   }
-  // Sample the selected FT3 even when its streamline overlay is hidden.
+  // Sample the selected forecast even when its streamline overlay is hidden.
   // Below the lowest wind level use the model's 10 m wind. A gap is calm
   // for the animation only, never a synthesized forecast value.
   function wingWind() {
@@ -3466,7 +3466,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     context=next;
     get('init').dateTime=next.run;
     get('init').textContent=next.formatTime(next.run)+' JST';
-    get('ft').textContent='FT3';
+    get('ft').textContent='FT'+next.hour;
     if (first) {
       city=cityPoint=null;
       get('model').textContent=next.label;
