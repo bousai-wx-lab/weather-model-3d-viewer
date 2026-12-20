@@ -143,6 +143,7 @@
     },
     "index.html": {
       "external_url": [
+        "https://global-weather-3d.pages.dev/",
         "https://www.googletagmanager.com",
         "https://*.google-analytics.com",
         "https://policies.google.com/technologies/partner-sites?hl=ja"
@@ -150,6 +151,7 @@
     },
     "release-allowlist.json": {
       "external_url": [
+        "https://global-weather-3d.pages.dev/",
         "https://*.google-analytics.com",
         "https://policies.google.com/technologies/partner-sites?hl=ja",
         "https://www.googletagmanager.com",

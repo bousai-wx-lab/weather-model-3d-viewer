@@ -7,7 +7,7 @@
   <meta name="description" content="気象庁のMSMの3時間予報を、風・降水・雲・湿数の立体地図で見るツール。">
   <meta name="theme-color" content="#101318">
   <title>Weather Model 3D Viewer | Bousai Wx Lab</title>
-  <link rel="stylesheet" href="style.css?v=place-temp-1">
+  <link rel="stylesheet" href="style.css?v=edition-switch-1">
   <link rel="icon" href="bousai-wx-lab-icon.png" type="image/png">
   <meta name="referrer" content="no-referrer">
   <link rel="canonical" href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/">
@@ -26,7 +26,7 @@
         <a href="https://bousai-wx-lab.com/" rel="noreferrer" aria-label="気象予報士パパの防災ラボのトップページ">
           <img class="mark" src="bousai-wx-lab-icon.png" alt="" width="40" height="40">
         </a>
-        <h2 id="volume-title">Weather Model 3D Viewer</h2><span class="brand">Bousai Wx Lab</span>
+        <h2 id="volume-title"><span class="volume-title-prefix">Weather Model </span>3D Viewer</h2><span class="brand">Bousai Wx Lab</span>
       </div>
       <div class="volume-flight-control">
         <button type="button" id="volume-bird" aria-pressed="false" aria-controls="volume-canvas" disabled>飛行モード</button>
@@ -55,6 +55,10 @@
       <button id="volume-retry" type="button" aria-describedby="volume-graphics-info" hidden>WebGLを再試行</button>
       <p id="volume-catalog" role="status" hidden></p>
       <div class="volume-header-links" dir="ltr">
+        <nav class="volume-editions">
+          <a href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/" aria-current="page"><span class="edition-ja" lang="ja">日本域版</span><span class="edition-en" lang="en">Japan</span></a>
+          <a href="https://global-weather-3d.pages.dev/"><span class="edition-ja" lang="ja">全球版</span><span class="edition-en" lang="en">Global</span></a>
+        </nav>
         <a id="volume-x" href="https://x.com/bousai_wx_lab" target="_blank" rel="noopener noreferrer" aria-label="Bousai Wx Labの公式Xを新しいタブで開く" title="Bousai Wx Lab 公式X"><span aria-hidden="true">𝕏</span></a>
         <label class="viewer-language">
           <span class="viewer-language-label" aria-hidden="true">Language</span>
