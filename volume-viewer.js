@@ -8,8 +8,8 @@ import { flightModels } from './volume-flight-models.js?v=flight-model-visibilit
 import { oceanGrid } from './volume-cloud-patterns.js?v=reuse-1';
 import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=cloud-flight-1';
 import { canvasGraphics } from './volume-canvas.js?v=cloud-flight-1';
-import { createPlaceLabels, createLocatorLabels, createPlaceTemperatures } from './volume-labels.js?v=local-time-1';
-import { forecastDate, forecastDateWithZone, forecastZone, viewerLanguageChange, viewerLocale, viewerMessage } from './viewer-language.js?v=local-time-1';
+import { createPlaceLabels, createLocatorLabels, createPlaceTemperatures } from './volume-labels.js?v=msm-bridge-1';
+import { forecastDate, forecastDateWithZone, forecastZone, viewerLanguageChange, viewerLocale, viewerMessage } from './viewer-language.js?v=msm-bridge-1';
 import { groundLineOpacity,createGroundLineOverlay,createGroundImagery,groundMap,loadElevation,pressureOverlay,createSeaMask } from './volume-ground.js?v=msm-city-1';
 import { camera } from './volume-ground-cpu.js?v=reuse-1';
 import { createVolumeCoast } from './volume-coast.js?v=reuse-1';
@@ -3405,10 +3405,10 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     mapStatus();
     if (graphics.software) graphicsInfo.scrollIntoView({block:'nearest'});
   };
-  async function frame() {
+  async function frame(prepared, keepFlight) {
     clearMapPointers();
     birdButton.disabled=true;
-    if (bird) toggleBird(false,true);
+    if (bird && !keepFlight) toggleBird(false,true);
     controller?.abort();
     clockStart=Date.now(); updateSun();
     const { end: start, run }=context;
@@ -3425,7 +3425,7 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     try {
       graphics??=startWebGL() ?? canvasGraphics(canvas);
       modelLabel();
-      const fields=await load(context.key,run,start,request.signal);
+      const fields=prepared ?? await load(context.key,run,start,request.signal);
       if (request.signal.aborted) return;
       data=fields;
       temperatures.setFields(fields);
@@ -3472,8 +3472,9 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     get('ft').textContent='';
     message('');
   }
-  return { clear, select(next) {
+  return { clear, select(next, prepared) {
     const first=!context;
+    const keepFlight=Boolean(prepared && context?.end===next.end);
     context=next;
     showRunTime(next.run);
     get('ft').textContent='FT'+next.hour;
@@ -3488,6 +3489,6 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
         if (!document.hidden && get('solar').checked) { updateSun(); refresh(); }
       },5000);
     }
-    frame();
+    frame(prepared, keepFlight);
   } };
 }

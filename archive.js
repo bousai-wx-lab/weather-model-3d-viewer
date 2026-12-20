@@ -1297,9 +1297,10 @@ async function water(key, { surface, upper }, end) {
   return { pw, grid: upper.grid };
 }
 
-// The standalone viewer uses three target hours from each MSM run.
+// Keep three hours per archived run and bridge a delayed cycle with its predecessor.
 const THREE_HOURS = 3 * HOUR;
 const FORECAST_HOURS = [3, 4, 5];
+const BRIDGE_HOURS = [6, 7, 8];
 const requiredGround = Object.keys(SURFACE).filter(field => field !== 'shortwave').map(field => variable(field));
 const requiredAir = MSM_LEVELS.flatMap(level =>
   Object.keys(UPPER).filter(field => field !== 'upper_humidity' || level >= 300)
@@ -1318,7 +1319,8 @@ function msmRunStart(run) {
 export function msmForecastHour(run, end) {
   const valid = Date.parse(end);
   const hour = (valid - msmRunStart(run)) / HOUR;
-  return FORECAST_HOURS.includes(hour) && iso(valid) === end ? hour : null;
+  return Number.isInteger(hour) && hour >= FORECAST_HOURS[0] &&
+    hour <= BRIDGE_HOURS.at(-1) && iso(valid) === end ? hour : null;
 }
 
 export function msmTimeReached(end, now = Date.now()) {
@@ -1327,16 +1329,16 @@ export function msmTimeReached(end, now = Date.now()) {
 
 function msmUpperTimes(run, hour) {
   const start = msmRunStart(run);
-  const first = iso(start + THREE_HOURS);
-  return hour === 3 ? [first] : [first, iso(start + 2 * THREE_HOURS)];
+  const before = start + Math.floor(hour / 3) * THREE_HOURS;
+  return hour % 3 === 0 ? [iso(before)] : [iso(before), iso(before + THREE_HOURS)];
 }
 
-export function msmHourlySlots(run, surface, upper) {
+export function msmHourlySlots(run, surface, upper, hours = FORECAST_HOURS) {
   const start = msmRunStart(run);
   if (!Number.isFinite(start) || !surface || !upper ||
       !requiredGround.every(name => surface.variables.has(name)) ||
       !requiredAir.every(name => upper.variables.has(name))) return [];
-  return FORECAST_HOURS.flatMap(hour => {
+  return hours.flatMap(hour => {
     const end = iso(start + hour * HOUR);
     return surface.times.includes(end) && msmUpperTimes(run, hour).every(time => upper.times.includes(time))
       ? [{ run, end, hour }] : [];
@@ -1425,6 +1427,20 @@ export async function msmHourlyCatalog(now = Date.now(), onUpdate = () => {}) {
   const progressPromise = Promise.all(Object.values(SPEC.msm).map(spec => currentMSMProgress(spec).catch(() => null)));
   const indexed = await indexedSlots(candidates).catch(() => []);
   const slots = new Map(indexed.map(slot => [slot.end, slot]));
+  const bridges = new Map();
+  let newest = indexed[0]?.run;
+  function choices() {
+    const combined = new Map(slots);
+    if (newest) {
+      const previous = iso(Date.parse(newest) - THREE_HOURS);
+      for (const run of [newest, previous]) {
+        for (const slot of bridges.get(run) ?? []) {
+          if (!combined.has(slot.end)) combined.set(slot.end, slot);
+        }
+      }
+    }
+    return [...combined.values()];
+  }
   if (slots.size) onUpdate([...slots.values()], 0);
   const progress = await progressPromise;
   msmProgress = progress;
@@ -1432,19 +1448,24 @@ export async function msmHourlyCatalog(now = Date.now(), onUpdate = () => {}) {
   await batch(candidates, async run => {
     try {
       const [surface, upper] = await msmInputs(run, progress);
-      for (const slot of msmHourlySlots(run, surface, upper)) {
+      const regular = msmHourlySlots(run, surface, upper);
+      for (const slot of regular) {
         if (!slots.has(slot.end)) slots.set(slot.end, slot);
+      }
+      if (regular.length && (!newest || run > newest)) newest = run;
+      if (newest && Date.parse(run) >= Date.parse(newest) - THREE_HOURS) {
+        bridges.set(run, msmHourlySlots(run, surface, upper, BRIDGE_HOURS));
       }
     } catch {
       errors++;
     }
-  }, undefined, () => onUpdate([...slots.values()], errors));
-  return { slots: [...slots.values()], errors };
+  }, undefined, () => onUpdate(choices(), errors));
+  return { slots: choices(), errors };
 }
 
 function requireMSMTime(run, end) {
   const hour = msmForecastHour(run, end);
-  if (hour === null) throw new Error('MSMのFT3・FT4・FT5を選択できます。');
+  if (hour === null) throw new Error('この初期値と対象日時の組み合わせは表示できません。');
   if (!msmTimeReached(end)) throw new Error('対象日時に達してから選択できます。');
   return hour;
 }
@@ -1480,7 +1501,7 @@ export async function loadMSMHourly(run, end, signal) {
   if (found) return { ...recentValue(msmFrames, key, found), run, end };
   const [surface, upper] = await msmInputs(run);
   signal.throwIfAborted();
-  if (!msmHourlySlots(run, surface, upper).some(slot => slot.end === end)) {
+  if (!msmHourlySlots(run, surface, upper, [hour]).length) {
     throw new Error('この時刻には、同じ初期値の地上・上層データがそろっていません。');
   }
   const { surface: surfaceSpec, upper: upperSpec } = SPEC.msm;
@@ -1498,7 +1519,7 @@ export async function loadMSMHourly(run, end, signal) {
     throw new Error('MSMの格子または要素が不足しています。');
   }
   const air = after ? Object.fromEntries(requiredAir.map(name => [
-    name, interpolateGrid(before[name], after[name], (hour - 3) / 3),
+    name, interpolateGrid(before[name], after[name], (hour % 3) / 3),
   ])) : before;
   // Open-Meteo marks sea cells with -999 in its model elevation grids.
   if (!terrainAboveSea.has(elevation)) {

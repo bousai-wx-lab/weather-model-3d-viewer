@@ -1,7 +1,7 @@
-import { createVolumeViewer } from './volume-viewer.js?v=local-time-1';
-import { msmHourlyCatalog, loadMSMHourly, msmHourlyPhase, msmHourlyClouds, msmTimeReached, recentRunTimes } from './archive.js?v=msm-hourly-1';
+import { createVolumeViewer } from './volume-viewer.js?v=msm-bridge-1';
+import { msmHourlyCatalog, loadMSMHourly, msmHourlyPhase, msmHourlyClouds, msmTimeReached, recentRunTimes } from './archive.js?v=msm-bridge-1';
 import { municipalityAt, loadAmedasStations } from './geography.js?v=map-labels-1';
-import { forecastZone, localizeForecastOptions, viewerLanguageChange, viewerMessage } from './viewer-language.js?v=local-time-1';
+import { forecastZone, localizeForecastOptions, viewerLanguageChange, viewerMessage } from './viewer-language.js?v=msm-bridge-1';
 
 const panel = document.querySelector('#volume-dialog');
 const forecastAreas = panel.querySelectorAll('.volume-stage, .volume-control-content');
@@ -11,7 +11,7 @@ const init = panel.querySelector('#volume-init');
 const initLabel = panel.querySelector('#volume-init-label');
 const status = panel.querySelector('#volume-catalog');
 let updating = false;
-let viewer, geometry, sectionNames, selectedEnd, clockTimer;
+let viewer, geometry, sectionNames, selected, pending, clockTimer;
 let catalogue;
 let byTime = new Map();
 let followNewest = true;
@@ -42,20 +42,46 @@ function geographicNames() {
   });
 }
 
-function selectSlot() {
+const sameSlot = (a, b) => a && b && a.run === b.run && a.end === b.end;
+
+async function selectSlot() {
   updateTimeLabel();
   const candidate = byTime.get(time.value);
   const slot = candidate && msmTimeReached(candidate.end) ? candidate : null;
-  for (const area of forecastAreas) area.inert = !slot;
+  if (sameSlot(slot, pending?.slot)) return;
+  pending?.request.abort();
+  pending = undefined;
   if (!slot) {
-    if (selectedEnd) viewer.clear();
-    selectedEnd = undefined;
+    if (selected) viewer.clear();
+    selected = undefined;
+    for (const area of forecastAreas) area.inert = true;
     return;
   }
-  if (selectedEnd === slot.end) return;
-  selectedEnd = slot.end;
-  viewer.select({ ...slot, key: 'msm', label: 'MSM', geometry,
-    loadClouds: (end, fields, signal) => msmHourlyClouds(slot.run, end, fields, signal) });
+  if (sameSlot(slot, selected)) return;
+  const request = new AbortController();
+  pending = {slot, request};
+  status.hidden = Boolean(selected);
+  status.textContent = '風・気温・湿度の鉛直分布を読み込み中…';
+  try {
+    // Keep the current 3D scene until the incoming run has passed its grid checks.
+    const fields = await loadMSMHourly(slot.run, slot.end, request.signal);
+    request.signal.throwIfAborted();
+    viewer.select({ ...slot, key: 'msm', label: 'MSM', geometry,
+      loadClouds: (end, data, signal) => msmHourlyClouds(slot.run, end, data, signal) }, fields);
+    selected = slot;
+    for (const area of forecastAreas) area.inert = false;
+    status.hidden = true;
+  } catch {
+    if (request.signal.aborted) return;
+    if (selected && byTime.has(selected.end)) {
+      time.value = selected.end;
+      updateTimeLabel();
+    }
+    status.textContent = 'この時刻の3Dデータを取得できません。';
+    status.hidden = false;
+  } finally {
+    if (pending?.request === request) pending = undefined;
+  }
 }
 
 function showSlots({ slots, errors }, complete) {
@@ -73,15 +99,17 @@ function showSlots({ slots, errors }, complete) {
     time.replaceChildren(...sorted.map(({end}) => new Option('', end)));
     localizeTimes();
   }
-  // Follow newly confirmed slots during startup. Afterward, keep the selected time.
-  if (!followNewest && byTime.has(previous)) time.value = previous;
-  if (complete && sorted.length) followNewest = false;
+  // Keep an explicitly chosen hour, or the hour being viewed during flight.
+  // When following the latest, a prepared slot becomes selectable at its valid hour.
+  if ((!followNewest || panel.hasAttribute('data-bird')) && byTime.has(previous)) time.value = previous;
   time.disabled = !sorted.length;
-  status.hidden = sorted.length > 0;
-  if (!sorted.length) status.textContent = errors
-    ? '配信元に接続できませんでした。時間をおいて再読み込みしてください。'
-    : '直近7日間に地上と上層がそろった予報がありません。';
-  selectSlot();
+  if (!sorted.length) {
+    status.hidden = false;
+    status.textContent = errors
+      ? '配信元に接続できませんでした。時間をおいて再読み込みしてください。'
+      : '直近7日間に地上と上層がそろった予報がありません。';
+  }
+  void selectSlot();
 }
 
 function updateClock() {
@@ -102,7 +130,8 @@ async function update() {
       geometry ??= await json('boundaries.json');
       viewer ??= createVolumeViewer(panel,
         (key, run, end, signal) => loadMSMHourly(run, end, signal),
-        (key, run, end, fields, signal) => msmHourlyPhase(run, end, fields, signal, byTime.get(end)?.phase),
+        (key, run, end, fields, signal) => msmHourlyPhase(run, end, fields, signal,
+          byTime.get(end)?.run === run ? byTime.get(end).phase : undefined),
         municipalityAt, geographicNames, loadAmedasStations);
       if (partial) showSlots(partial, false);
     };
@@ -121,8 +150,8 @@ async function update() {
 }
 
 time.addEventListener('change', () => {
-  followNewest = false;
-  selectSlot();
+  followNewest = time.value === time.options[0]?.value;
+  void selectSlot();
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;

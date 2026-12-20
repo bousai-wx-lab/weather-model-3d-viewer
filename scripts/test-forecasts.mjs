@@ -11,7 +11,8 @@ assert.equal(runs.at(-1), '2026-12-08T03:00Z');
 assert.ok(runs.every((run, i) => !i || Date.parse(runs[i - 1]) - Date.parse(run) === 10800000));
 
 const [reference] = runs;
-const [ft3, ft4, ft5, ft6] = [3, 4, 5, 6].map(hour => '2026-12-15T0' + hour + ':00Z');
+const [ft3, ft4, ft5, ft6, ft7, ft8, ft9] =
+  [3, 4, 5, 6, 7, 8, 9].map(hour => '2026-12-15T0' + hour + ':00Z');
 const ground = { complete: false, times: [ft3, ft4, ft5], variables: new Set([
   'temperature_2m','relative_humidity_2m','precipitation','pressure_msl','wind_u_component_10m',
   'wind_v_component_10m','cloud_cover','cloud_cover_high','cloud_cover_mid','cloud_cover_low',
@@ -32,19 +33,27 @@ assert.deepEqual(msmHourlySlots(reference, ground, {...air, variables: missing})
 assert.equal(msmTimeReached(ft4, Date.parse(ft4) - 1), false);
 assert.equal(msmTimeReached(ft4, Date.parse(ft4)), true);
 assert.deepEqual(slots.map(({run, end}) => msmForecastHour(run, end)), [3, 4, 5]);
-await assert.rejects(loadMSMHourly(reference, ft6), /FT3・FT4・FT5/);
-await assert.rejects(loadMSMHourly('2026-12-15T01:00Z', ft4), /FT3・FT4・FT5/);
+await assert.rejects(loadMSMHourly(reference, ft9), /組み合わせ/);
+await assert.rejects(loadMSMHourly('2026-12-15T01:00Z', ft4), /組み合わせ/);
 
 const originalFetch = globalThis.fetch;
 const originalNow = Date.now;
 const reads = [];
+const extendedGround = {...ground, times: [...ground.times, ft6, ft7, ft8]};
+const extendedAir = {...air, times: [...air.times, ft9]};
+let previousInputs = [ground, air];
+let incoming;
 globalThis.fetch = async url => {
   const path = new URL(url).pathname;
-  if (!path.endsWith('/in-progress.json')) return new Response(null, {status: 404});
-  const data = path.includes('jma_msm_upper_level') ? air : ground;
+  const domain = Number(path.includes('jma_msm_upper_level'));
+  const current = path.endsWith('/in-progress.json');
+  if (!current && !path.endsWith('/2026/12/15/0000Z/meta.json')) {
+    return new Response(null, {status: 404});
+  }
+  const data = current && incoming ? incoming.inputs[domain] : previousInputs[domain];
   return Response.json({
     completed: data.complete,
-    reference_time: reference,
+    reference_time: current && incoming ? incoming.run : reference,
     valid_times: data.times,
     variables: [...data.variables],
   });
@@ -78,12 +87,47 @@ try {
   assert.equal(fifth.rainHours, 1);
   assert.equal(fifth.elevation[0], 0);
   assert.deepEqual(fifth.levels, levels);
+
+  // FT6 uses the native upper-air field even if FT9 has not arrived.
+  previousInputs = [extendedGround, air];
+  Date.now = () => Date.parse(ft6) - 1;
+  const beforeBridge = await msmHourlyCatalog(Date.now());
+  assert.deepEqual(beforeBridge.slots.map(slot => slot.hour), [3, 4, 5, 6]);
+  assert.equal(beforeBridge.slots.filter(slot => msmTimeReached(slot.end)).at(-1).end, ft5);
+  await assert.rejects(loadMSMHourly(reference, ft6, signal), /対象日時/);
+  Date.now = () => Date.parse(ft6);
+  const sixth = await loadMSMHourly(reference, ft6, signal);
+  assert.equal(sixth.interpolated, false);
+  assert.equal(sixth.air.vertical_velocity_500hPa[0], 6);
+
+  previousInputs = [extendedGround, extendedAir];
+  Date.now = () => Date.parse(ft8);
+  await msmHourlyCatalog(Date.now());
+  const seventh = await loadMSMHourly(reference, ft7, signal);
+  const eighth = await loadMSMHourly(reference, ft8, signal);
+  assert.deepEqual([seventh, eighth].map(frame => frame.air.vertical_velocity_500hPa[0]), [7, 8]);
+  assert.deepEqual([seventh, eighth].map(frame => frame.ground.precipitation[0]), [7, 8]);
+
+  incoming = {run: ft3, inputs: [{...ground, times: [ft6, ft7, ft8]}, {...air, times: [ft6]}]};
+  const partial = await msmHourlyCatalog(Date.now());
+  assert.deepEqual(partial.slots.filter(slot => slot.end >= ft6), [
+    {run: ft3, end: ft6, hour: 3},
+    {run: reference, end: ft7, hour: 7},
+    {run: reference, end: ft8, hour: 8},
+  ]);
+  incoming.inputs[1] = {...air, times: [ft6, ft9]};
+  const replaced = await msmHourlyCatalog(Date.now());
+  assert.deepEqual(replaced.slots.filter(slot => slot.end >= ft6), [ft6, ft7, ft8].map((end, i) =>
+    ({run: ft3, end, hour: i + 3})));
+  incoming = {run: ft6, inputs: [{...ground, times: [ft9]}, {...air, times: [ft9]}]};
+  const next = await msmHourlyCatalog(Date.parse(ft9));
+  assert.ok(!next.slots.some(slot => slot.run === reference && slot.hour >= 6));
 } finally {
   globalThis.fetch = originalFetch;
   Date.now = originalNow;
   delete globalThis.Worker;
 }
-console.log('MSM hourly data, availability, no-future display and native upper levels verified');
+console.log('MSM hourly data, bridge availability, no-future display and replacement verified');
 
 // Follow the same wet patch across a recenter, a climb and a full rebuild.
 const kx = kmLongitude(36);

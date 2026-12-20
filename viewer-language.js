@@ -1,4 +1,4 @@
-import { messages } from './viewer-language-data.js?v=local-time-1';
+import { messages } from './viewer-language-data.js?v=msm-bridge-1';
 
 const languages = new Map([
   ['ja', ['日本語', '言語']],
