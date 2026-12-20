@@ -1,21 +1,33 @@
-import { createVolumeViewer } from './volume-viewer.js?v=msm-hourly-1';
+import { createVolumeViewer } from './volume-viewer.js?v=local-time-1';
 import { msmHourlyCatalog, loadMSMHourly, msmHourlyPhase, msmHourlyClouds, msmTimeReached, recentRunTimes } from './archive.js?v=msm-hourly-1';
 import { municipalityAt, loadAmedasStations } from './geography.js?v=map-labels-1';
+import { forecastZone, localizeForecastOptions, viewerLanguageChange, viewerMessage } from './viewer-language.js?v=local-time-1';
 
 const panel = document.querySelector('#volume-dialog');
 const forecastAreas = panel.querySelectorAll('.volume-stage, .volume-control-content');
 const time = panel.querySelector('#volume-time');
+const timeLabel = panel.querySelector('#volume-time-label');
+const init = panel.querySelector('#volume-init');
+const initLabel = panel.querySelector('#volume-init-label');
 const status = panel.querySelector('#volume-catalog');
 let updating = false;
-const jst = new Intl.DateTimeFormat('ja-JP', {
-  timeZone: 'Asia/Tokyo', year: 'numeric', month: 'numeric', day: 'numeric',
-  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-});
-const formatTime = value => jst.format(new Date(value));
 let viewer, geometry, sectionNames, selectedEnd, clockTimer;
 let catalogue;
 let byTime = new Map();
 let followNewest = true;
+
+function updateTimeLabel() {
+  timeLabel.textContent = viewerMessage('対象日時（{0}）', forecastZone(time.value || undefined));
+}
+
+function localizeTimes() {
+  localizeForecastOptions(time, byTime);
+  updateTimeLabel();
+  if (!init.dateTime) initLabel.textContent = viewerMessage('初期値（{0}）', forecastZone());
+}
+
+document.addEventListener(viewerLanguageChange, localizeTimes);
+localizeTimes();
 
 async function json(path) {
   const response = await fetch(path, { signal: AbortSignal.timeout(12000) });
@@ -31,6 +43,7 @@ function geographicNames() {
 }
 
 function selectSlot() {
+  updateTimeLabel();
   const candidate = byTime.get(time.value);
   const slot = candidate && msmTimeReached(candidate.end) ? candidate : null;
   for (const area of forecastAreas) area.inert = !slot;
@@ -41,7 +54,7 @@ function selectSlot() {
   }
   if (selectedEnd === slot.end) return;
   selectedEnd = slot.end;
-  viewer.select({ ...slot, key: 'msm', label: 'MSM', geometry, formatTime,
+  viewer.select({ ...slot, key: 'msm', label: 'MSM', geometry,
     loadClouds: (end, fields, signal) => msmHourlyClouds(slot.run, end, fields, signal) });
 }
 
@@ -53,9 +66,12 @@ function showSlots({ slots, errors }, complete) {
     .sort((a, b) => b.end.localeCompare(a.end));
   if (!complete && previous && msmTimeReached(previous, now) && !sorted.some(slot => slot.end === previous)) return;
   if (!complete && !sorted.length && (!previous || msmTimeReached(previous, now))) return;
+  const changed = time.length !== sorted.length || sorted.some(({run, end}, i) =>
+    time.options[i].value !== end || byTime.get(end)?.run !== run);
   byTime = new Map(sorted.map(slot => [slot.end, slot]));
-  if (time.length !== sorted.length || sorted.some(({end}, i) => time.options[i].value !== end)) {
-    time.replaceChildren(...sorted.map(({ end }) => new Option(formatTime(end), end)));
+  if (changed) {
+    time.replaceChildren(...sorted.map(({end}) => new Option('', end)));
+    localizeTimes();
   }
   // Follow newly confirmed slots during startup. Afterward, keep the selected time.
   if (!followNewest && byTime.has(previous)) time.value = previous;

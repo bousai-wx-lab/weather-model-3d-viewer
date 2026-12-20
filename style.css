@@ -977,15 +977,27 @@ html:lang(ja) .edition-en, html:not(:lang(ja)) .edition-ja { display: none; }
 .viewer-language:has(.viewer-language-select:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .viewer-language-select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 #volume-model, #volume-ft { color: var(--accent); font-size: 13px; }
-/* Preserve the compact header and size the forecast text to the spare width. */
+/* Keep the translated forecast and edition controls together at desktop widths. */
 .volume-forecast { display: contents; }
 @media (min-width: 1240px) and (min-height: 521px) {
-  .volume-head:has(#volume-retry[hidden]):has(#volume-catalog[hidden]) .volume-forecast {
-    display: flex; flex: 1; min-width: 0; align-items: center; gap: 10px;
-    container-type: inline-size;
+  .volume-head:has(#volume-retry[hidden]):has(#volume-catalog[hidden]) {
+    display: grid; grid-template-columns: minmax(0,1fr) repeat(6,max-content);
+    grid-template-areas: "brand flight model init time ft social";
+    gap: 8px; padding: 8px 12px;
   }
-  .volume-head:has(#volume-retry[hidden]):has(#volume-catalog[hidden]) .volume-forecast > :is(.tool-forecast-label, strong) {
-    font-size: clamp(12px, (100cqi - 60px) / 38, 20px);
+  .volume-head:has(#volume-retry[hidden]):has(#volume-catalog[hidden]) .volume-header-links {
+    position: static; grid-area: social;
+  }
+  .volume-head .tool-brand { grid-area: brand; min-width: 0; }
+  .volume-head #volume-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .volume-flight-control { grid-area: flight; }
+  #volume-avatar { max-width: 12em; }
+  #volume-model { grid-area: model; }
+  span.tool-forecast-label { grid-area: init; }
+  label.tool-forecast-label { grid-area: time; }
+  #volume-ft { grid-area: ft; }
+  .volume-head .volume-forecast > :is(.tool-forecast-label, strong) {
+    font-size: clamp(13px,1vw,19px);
   }
 }
 #volume-retry { padding: 4px 9px; font-size: 13px; color: var(--accent); border-color: currentColor; }

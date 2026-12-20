@@ -1,4 +1,4 @@
-import { messages } from './viewer-language-data.js?v=msm-hourly-1';
+import { messages } from './viewer-language-data.js?v=local-time-1';
 
 const languages = new Map([
   ['ja', ['日本語', '言語']],
@@ -18,9 +18,10 @@ const languages = new Map([
   ['vi', ['Tiếng Việt', 'Ngôn ngữ']],
 ]);
 const translationOrder = [...languages.keys()].slice(1);
+const requestedLocale = new URL(location.href).searchParams.get('lang');
 const storageKey = 'bousai-3d-viewer-language';
 const localizedAttributes = ['aria-label', 'aria-valuetext', 'placeholder', 'title', 'alt'];
-const ignored = 'script, style, textarea, .viewer-language, #volume-names, #volume-location, #volume-eye-altitude, #volume-flight-altitude';
+const ignored = 'script, style, textarea, .viewer-language, [data-forecast-time-label], #volume-names, #volume-location, #volume-eye-altitude, #volume-flight-altitude';
 const needsTranslation = /[ぁ-ヿ㐀-鿿]/u;
 const escapePattern = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -34,7 +35,7 @@ function supportedLocale(value) {
 }
 
 function initialLanguage() {
-  const requested = supportedLocale(new URL(location.href).searchParams.get('lang'));
+  const requested = supportedLocale(requestedLocale);
   if (requested) return requested;
   try {
     const saved = window.localStorage.getItem(storageKey);
@@ -62,16 +63,20 @@ export const viewerLanguageChange = 'viewer-language-change';
 
 // Prefer a regional language tag, then the browser's matching regional
 // preference. A bare language falls back to its likely territory (en -> US).
-export function temperatureFormatter() {
+function regionalLocale() {
   let locale=new Intl.Locale(language);
-  const requested=new URL(location.href).searchParams.get('lang');
-  for (const tag of [requested,...navigator.languages]) {
+  for (const tag of [requestedLocale,...navigator.languages]) {
     if (supportedLocale(tag)!==language) continue;
     try {
       const candidate=new Intl.Locale(tag.replaceAll('_','-'));
       if (candidate.region) { locale=candidate;break; }
     } catch { /* Ignore malformed URL parameters. */ }
   }
+  return locale;
+}
+
+export function temperatureFormatter() {
+  const locale = regionalLocale();
   // Unicode CLDR unitPreferences: temperature / weather.
   const fahrenheit=['BS','BZ','KY','PR','PW','US'].includes(locale.maximize().region);
   if (language==='ja' && !fahrenheit) return c=>Math.round(c)+'℃';
@@ -80,6 +85,66 @@ export function temperatureFormatter() {
   return c=>number.format(Math.round(fahrenheit ? c*1.8+32 : c)||0);
 }
 
+
+
+// The UI chooses a language; a matching regional tag can refine its clock.
+const forecastZones = {
+  ja: 'Asia/Tokyo', en: 'America/New_York', es: 'Europe/Madrid',
+  pt: 'America/Sao_Paulo', fr: 'Europe/Paris', de: 'Europe/Berlin',
+  'zh-Hans': 'Asia/Shanghai', 'zh-Hant': 'Asia/Taipei', ko: 'Asia/Seoul',
+  id: 'Asia/Jakarta', hi: 'Asia/Kolkata', ar: 'Asia/Riyadh',
+  ru: 'Europe/Moscow', tr: 'Europe/Istanbul', vi: 'Asia/Ho_Chi_Minh',
+};
+const regionalForecastZones = {
+  en: {AU: 'Australia/Sydney', CA: 'America/Toronto', GB: 'Europe/London', IE: 'Europe/Dublin',
+    IN: 'Asia/Kolkata', NZ: 'Pacific/Auckland', SG: 'Asia/Singapore', ZA: 'Africa/Johannesburg'},
+  es: {AR: 'America/Argentina/Buenos_Aires', BO: 'America/La_Paz', CL: 'America/Santiago',
+    CO: 'America/Bogota', CR: 'America/Costa_Rica', CU: 'America/Havana', DO: 'America/Santo_Domingo',
+    EC: 'America/Guayaquil', GT: 'America/Guatemala', HN: 'America/Tegucigalpa', MX: 'America/Mexico_City',
+    NI: 'America/Managua', PA: 'America/Panama', PE: 'America/Lima', PR: 'America/Puerto_Rico',
+    PY: 'America/Asuncion', SV: 'America/El_Salvador', US: 'America/New_York',
+    UY: 'America/Montevideo', VE: 'America/Caracas'},
+  pt: {AO: 'Africa/Luanda', MZ: 'Africa/Maputo', PT: 'Europe/Lisbon'},
+  fr: {BE: 'Europe/Brussels', CA: 'America/Toronto', CH: 'Europe/Zurich'},
+  de: {AT: 'Europe/Vienna', CH: 'Europe/Zurich'},
+  'zh-Hans': {SG: 'Asia/Singapore'}, 'zh-Hant': {HK: 'Asia/Hong_Kong', MO: 'Asia/Macau'},
+  ar: {AE: 'Asia/Dubai', BH: 'Asia/Bahrain', DZ: 'Africa/Algiers', EG: 'Africa/Cairo',
+    IQ: 'Asia/Baghdad', JO: 'Asia/Amman', KW: 'Asia/Kuwait', LB: 'Asia/Beirut', LY: 'Africa/Tripoli',
+    MA: 'Africa/Casablanca', OM: 'Asia/Muscat', PS: 'Asia/Gaza', QA: 'Asia/Qatar', TN: 'Africa/Tunis'},
+};
+let forecastClock;
+
+function createForecastClock() {
+  const locale = regionalLocale();
+  const timeZone = regionalForecastZones[language]?.[locale.region] ?? forecastZones[language];
+  const date = new Intl.DateTimeFormat(language === 'ja' ? 'ja-JP' : locale, {
+    timeZone, calendar: 'gregory', year: 'numeric', month: 'numeric', day: 'numeric',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  });
+  const offset = new Intl.DateTimeFormat('en', { timeZone, timeZoneName: 'shortOffset' });
+  return {
+    date: value => date.format(new Date(value)),
+    zone: value => language === 'ja' ? 'JST' :
+      offset.formatToParts(new Date(value)).find(part => part.type === 'timeZoneName').value
+        .replace('GMT', 'UTC').replace(/^UTC[+-]0$/, 'UTC'),
+  };
+}
+const clock = () => forecastClock ??= createForecastClock();
+export const forecastDate = value => clock().date(value);
+export const forecastZone = (value = Date.now()) => clock().zone(value);
+export const forecastDateWithZone = value => forecastDate(value) + ' ' + forecastZone(value);
+
+export function localizeForecastOptions(select, slots) {
+  const options = Array.from(select.options);
+  const zones = options.map(option => forecastZone(option.value));
+  // If daylight saving changes within the list, distinguish both occurrences
+  // of a repeated local time directly in the native picker.
+  const mixedZones = new Set(zones).size > 1;
+  for (const [i, option] of options.entries()) {
+    option.textContent = mixedZones ? forecastDate(option.value) + ' ' + zones[i] : forecastDate(option.value);
+    option.title = viewerMessage('初期値 {0}', forecastDateWithZone(slots.get(option.value).run));
+  }
+}
 
 export function viewerMessage(source, ...values) {
   const translations = messages[source];
@@ -189,6 +254,7 @@ if (selector) {
   function applyLanguage(locale) {
     observer.disconnect();
     language = locale;
+    forecastClock = undefined;
     selector.value = locale;
     const [name, labelText] = languages.get(locale);
     selector.setAttribute('aria-label', locale === 'en' ? 'Language' : `Language · ${labelText}`);

@@ -3,7 +3,7 @@ import { clamp, earthRadius } from './volume-data.js?v=lean-ft3-1';
 import { fetchTile, visitTiles } from './volume-ground.js?v=msm-city-1';
 import { regionalEnglishName } from './place-search.js?v=map-labels-1';
 import { gridSample } from './layers.js?v=gsm-native-times';
-import { viewerLanguageChange, viewerLocale, temperatureFormatter } from './viewer-language.js?v=msm-hourly-1';
+import { viewerLanguageChange, viewerLocale, temperatureFormatter } from './viewer-language.js?v=local-time-1';
 
 const decoder=new TextDecoder();
 const nameField=/^name[:_](ja|en|es|pt|fr|de|zh|zh-Hans|zh-Hant|ko|id|hi|ar|ru|tr|vi|latin|nonlatin|ja-Latn|ko-Latn|int)$/;

@@ -8,8 +8,8 @@ import { flightModels } from './volume-flight-models.js?v=flight-model-visibilit
 import { oceanGrid } from './volume-cloud-patterns.js?v=reuse-1';
 import { cloudOverview, coverKeys, estimateClouds, jetCirrusLabel } from './volume-clouds.js?v=cloud-flight-1';
 import { canvasGraphics } from './volume-canvas.js?v=cloud-flight-1';
-import { createPlaceLabels, createLocatorLabels, createPlaceTemperatures } from './volume-labels.js?v=msm-hourly-1';
-import { viewerLanguageChange, viewerLocale, viewerMessage } from './viewer-language.js?v=msm-hourly-1';
+import { createPlaceLabels, createLocatorLabels, createPlaceTemperatures } from './volume-labels.js?v=local-time-1';
+import { forecastDate, forecastDateWithZone, forecastZone, viewerLanguageChange, viewerLocale, viewerMessage } from './viewer-language.js?v=local-time-1';
 import { groundLineOpacity,createGroundLineOverlay,createGroundImagery,groundMap,loadElevation,pressureOverlay,createSeaMask } from './volume-ground.js?v=msm-city-1';
 import { camera } from './volume-ground-cpu.js?v=reuse-1';
 import { createVolumeCoast } from './volume-coast.js?v=reuse-1';
@@ -323,7 +323,9 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
         }
       }
     }
-    get('sun-info').textContent=sun ? context.formatTime(ms)+' JST · 方位 '+Math.round((Math.atan2(sun[0],sun[1])*deg+360)%360)+'° · 高度 '+(Math.asin(sun[2])*deg).toFixed(1)+'°' : '';
+    get('sun-info').textContent=sun ? viewerMessage('{0} · 方位 {1}° · 高度 {2}°',
+      forecastDateWithZone(ms), Math.round((Math.atan2(sun[0],sun[1])*deg+360)%360),
+      (Math.asin(sun[2])*deg).toFixed(1)) : '';
   }
   function measuredHeight(point,sea=scene?.sea?.(point),mesh) {
     for (const band of scene?.bands ?? []) {
@@ -1344,7 +1346,17 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
       graphics.upload('probe',probe,'LINES');
     }
   }
+  function showRunTime(run) {
+    const initialTime = get('init');
+    if (run) initialTime.dateTime = run;
+    else initialTime.removeAttribute('datetime');
+    initialTime.textContent = run ? forecastDate(run) : '';
+    get('init-label').textContent = viewerMessage('初期値（{0}）', forecastZone(run));
+  }
+
   document.addEventListener(viewerLanguageChange,()=>{
+    showRunTime(context?.run);
+    if (context && get('solar').checked) updateSun();
     if (dialog.open && view && data) readout();
   });
   async function resolveLocation() {
@@ -3456,16 +3468,14 @@ export function createVolumeViewer(dialog, load, loadGroundPhase, municipalityAt
     if (graphics?.software) graphics=null;
     view=null;
     syncLocator();
-    get('init').removeAttribute('datetime');
-    get('init').textContent='';
+    showRunTime();
     get('ft').textContent='';
     message('');
   }
   return { clear, select(next) {
     const first=!context;
     context=next;
-    get('init').dateTime=next.run;
-    get('init').textContent=next.formatTime(next.run)+' JST';
+    showRunTime(next.run);
     get('ft').textContent='FT'+next.hour;
     if (first) {
       city=cityPoint=null;

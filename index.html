@@ -7,17 +7,17 @@
   <meta name="description" content="気象庁のMSMの3時間予報を、風・降水・雲・湿数の立体地図で見るツール。">
   <meta name="theme-color" content="#101318">
   <title>Weather Model 3D Viewer | Bousai Wx Lab</title>
-  <link rel="stylesheet" href="style.css?v=edition-switch-1">
+  <link rel="stylesheet" href="style.css?v=local-time-1">
   <link rel="icon" href="bousai-wx-lab-icon.png" type="image/png">
   <meta name="referrer" content="no-referrer">
   <link rel="canonical" href="https://bousai-wx-lab.github.io/weather-model-3d-viewer/">
   <link rel="preload" href="boundaries.json" as="fetch" crossorigin>
-  <link rel="modulepreload" href="volume-viewer.js?v=msm-hourly-1">
+  <link rel="modulepreload" href="volume-viewer.js?v=local-time-1">
   <link rel="modulepreload" href="volume-flight-models.js?v=flight-model-visibility-1">
   <link rel="modulepreload" href="archive.js?v=msm-hourly-1">
-  <script type="module" src="forecast-3d.js?v=msm-hourly-1"></script>
+  <script type="module" src="forecast-3d.js?v=local-time-1"></script>
   <script type="module" src="analytics-consent.js?v=2"></script>
-  <script type="module" src="viewer-language.js?v=msm-hourly-1"></script>
+  <script type="module" src="viewer-language.js?v=local-time-1"></script>
 </head>
 <body>
   <dialog open id="volume-dialog" aria-labelledby="volume-title">
@@ -48,8 +48,8 @@
       </div>
       <div class="volume-forecast">
         <strong id="volume-model" aria-live="polite"></strong>
-        <span class="tool-forecast-label">初期値 <time id="volume-init"></time></span>
-        <label class="tool-forecast-label"><span>対象日時（JST）</span> <select id="volume-time" disabled></select></label>
+        <span class="tool-forecast-label"><span id="volume-init-label" data-forecast-time-label>初期値（JST）</span> <time id="volume-init"></time></span>
+        <label class="tool-forecast-label"><span id="volume-time-label" data-forecast-time-label>対象日時（JST）</span> <select id="volume-time" disabled></select></label>
         <strong id="volume-ft" aria-live="polite"></strong>
       </div>
       <button id="volume-retry" type="button" aria-describedby="volume-graphics-info" hidden>WebGLを再試行</button>
