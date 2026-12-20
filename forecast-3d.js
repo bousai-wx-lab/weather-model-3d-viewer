@@ -1,7 +1,7 @@
-import { createVolumeViewer } from './volume-viewer.js?v=msm-bridge-1';
-import { msmHourlyCatalog, loadMSMHourly, msmHourlyPhase, msmHourlyClouds, msmTimeReached, recentRunTimes } from './archive.js?v=msm-bridge-1';
+import { createVolumeViewer } from './volume-viewer.js?v=msm-bridge-2';
+import { msmHourlyCatalog, loadMSMHourly, msmHourlyPhase, msmHourlyClouds, msmTimeReached, recentRunTimes } from './archive.js?v=msm-bridge-2';
 import { municipalityAt, loadAmedasStations } from './geography.js?v=map-labels-1';
-import { forecastZone, localizeForecastOptions, viewerLanguageChange, viewerMessage } from './viewer-language.js?v=msm-bridge-1';
+import { forecastZone, localizeForecastOptions, viewerLanguageChange, viewerMessage } from './viewer-language.js?v=msm-bridge-2';
 
 const panel = document.querySelector('#volume-dialog');
 const forecastAreas = panel.querySelectorAll('.volume-stage, .volume-control-content');

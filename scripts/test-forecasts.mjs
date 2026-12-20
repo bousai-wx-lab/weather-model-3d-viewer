@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { msmForecastHour, msmHourlyCatalog, msmHourlySlots, msmTimeReached, recentRunTimes, loadMSMHourly } from '../archive.js';
 import { KM_LAT, kmLongitude } from '../volume-data.js';
 import { flightPrecipitation } from '../volume-render.js';
+import { messages } from '../viewer-language-data.js';
+
+assert.ok(Object.entries(messages).some(([key, translations]) =>
+  key.includes('準備できたFT6〜8') && translations.length === 14));
 
 const anchor = Date.parse('2026-12-15T00:01Z');
 const runs = recentRunTimes(anchor);
